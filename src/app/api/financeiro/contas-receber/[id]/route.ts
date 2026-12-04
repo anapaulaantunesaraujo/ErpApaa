@@ -48,7 +48,40 @@ export async function PATCH(
     if (body.descricao) updateData.descricao = body.descricao;
     if (body.status) updateData.status = body.status;
     if (body.dataVencimento) updateData.dataVencimento = new Date(body.dataVencimento);
+    if (body.dataRecebimento) updateData.dataRecebimento = new Date(body.dataRecebimento);
     if (body.numeroNf !== undefined) updateData.numeroNf = body.numeroNf;
+
+    if (Array.isArray(body.baixas) && body.baixas.length > 0) {
+      let totalRecRecalc = 0;
+      let latestDate: Date | null = null;
+
+      for (const b of body.baixas) {
+        if (!b.id) continue;
+        const bDate = b.data ? new Date(b.data) : undefined;
+        const bValor = b.valor !== undefined ? Number(b.valor) : undefined;
+
+        await prisma.paymentRecord.update({
+          where: { id: b.id },
+          data: {
+            ...(bDate ? { data: bDate } : {}),
+            ...(bValor !== undefined ? { valor: bValor } : {}),
+            ...(b.formaPagamento ? { formaPagamento: b.formaPagamento } : {}),
+          },
+        });
+
+        if (bValor !== undefined) totalRecRecalc += bValor;
+        if (bDate && (!latestDate || bDate > latestDate)) {
+          latestDate = bDate;
+        }
+      }
+
+      if (latestDate) {
+        updateData.dataRecebimento = latestDate;
+      }
+      if (totalRecRecalc > 0) {
+        updateData.valorRecebido = totalRecRecalc;
+      }
+    }
 
     const updated = await prisma.receivable.update({
       where: { id },

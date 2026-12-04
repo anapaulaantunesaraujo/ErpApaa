@@ -51,6 +51,39 @@ export async function PATCH(
     if (body.numeroDocumento !== undefined) updateData.numeroDocumento = body.numeroDocumento;
     if (body.categoria !== undefined) updateData.categoria = body.categoria;
 
+    // Atualiza baixas (PaymentRecord) caso tenham sido editadas no modal
+    if (Array.isArray(body.baixas) && body.baixas.length > 0) {
+      let totalPagoRecalc = 0;
+      let latestDate: Date | null = null;
+
+      for (const b of body.baixas) {
+        if (!b.id) continue;
+        const bDate = b.data ? new Date(b.data) : undefined;
+        const bValor = b.valor !== undefined ? Number(b.valor) : undefined;
+
+        await prisma.paymentRecord.update({
+          where: { id: b.id },
+          data: {
+            ...(bDate ? { data: bDate } : {}),
+            ...(bValor !== undefined ? { valor: bValor } : {}),
+            ...(b.formaPagamento ? { formaPagamento: b.formaPagamento } : {}),
+          },
+        });
+
+        if (bValor !== undefined) totalPagoRecalc += bValor;
+        if (bDate && (!latestDate || bDate > latestDate)) {
+          latestDate = bDate;
+        }
+      }
+
+      if (latestDate) {
+        updateData.dataPagamento = latestDate;
+      }
+      if (totalPagoRecalc > 0) {
+        updateData.valorPago = totalPagoRecalc;
+      }
+    }
+
     const updated = await prisma.payable.update({
       where: { id },
       data: updateData,

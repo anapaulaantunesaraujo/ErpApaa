@@ -647,7 +647,9 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     descricao: string;
     fornecedor: string;
     vencimento: string;
+    dataPagamento: string;
     categoria: string;
+    baixas: Array<{ id: string; data: string; valor: string; formaPagamento: string }>;
     saving: boolean;
   }>({
     open: false,
@@ -656,7 +658,9 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     descricao: "",
     fornecedor: "",
     vencimento: "",
+    dataPagamento: "",
     categoria: "Despesas Gerais & Operacionais",
+    baixas: [],
     saving: false,
   });
 
@@ -668,7 +672,14 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       descricao: p.descricao,
       fornecedor: p.fornecedorNome,
       vencimento: new Date(p.dataVencimento).toISOString().slice(0, 10),
+      dataPagamento: p.dataPagamento ? new Date(p.dataPagamento).toISOString().slice(0, 10) : "",
       categoria: p.categoria ? formatCategoriaNome(p.categoria) : "Despesas Gerais & Operacionais",
+      baixas: (p.baixas || []).map((b: any) => ({
+        id: b.id,
+        data: b.data ? new Date(b.data).toISOString().slice(0, 10) : "",
+        valor: formatCurrencyInput(b.valor),
+        formaPagamento: b.formaPagamento || "PIX",
+      })),
       saving: false,
     });
   };
@@ -688,7 +699,14 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
           descricao: editPayableModal.descricao,
           fornecedorNome: editPayableModal.fornecedor,
           dataVencimento: editPayableModal.vencimento,
+          dataPagamento: editPayableModal.dataPagamento || undefined,
           categoria: editPayableModal.categoria,
+          baixas: editPayableModal.baixas.map((b) => ({
+            id: b.id,
+            data: b.data,
+            valor: parseCurrencyInput(b.valor),
+            formaPagamento: b.formaPagamento,
+          })),
         }),
       });
       const data = await res.json();
@@ -3216,7 +3234,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       {/* Modal de Edição de Conta a Pagar */}
       {editPayableModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="bg-card border border-border rounded-2xl w-full max-w-lg p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-lg max-h-[90vh] overflow-y-auto p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center justify-between pb-4 border-b border-border">
               <h3 className="text-base font-bold text-foreground flex items-center gap-2">
                 <Edit2 className="w-5 h-5 text-[#00A6FF]" />
@@ -3319,6 +3337,92 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   <option value="NOVA">+ Cadastrar Nova Categoria...</option>
                 </select>
               </div>
+
+              {/* Edição de Baixas / Data de Liquidação */}
+              {editPayableModal.baixas.length > 0 ? (
+                <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
+                  <span className="block font-bold text-emerald-900">
+                    Baixas / Liquidações Registradas ({editPayableModal.baixas.length})
+                  </span>
+                  {editPayableModal.baixas.map((b, idx) => (
+                    <div
+                      key={b.id}
+                      className="grid grid-cols-1 sm:grid-cols-3 gap-2 p-2.5 rounded-lg bg-white border border-emerald-200/80"
+                    >
+                      <div>
+                        <label className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
+                          Data da Liquidação
+                        </label>
+                        <input
+                          type="date"
+                          required
+                          value={b.data}
+                          onChange={(e) => {
+                            const updated = [...editPayableModal.baixas];
+                            updated[idx] = { ...updated[idx], data: e.target.value };
+                            setEditPayableModal({ ...editPayableModal, baixas: updated });
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-border bg-background font-mono text-[11px] focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
+                          Valor (R$)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          required
+                          placeholder="0,00"
+                          value={b.valor}
+                          onChange={(e) => {
+                            const updated = [...editPayableModal.baixas];
+                            updated[idx] = { ...updated[idx], valor: maskCurrencyInput(e.target.value) };
+                            setEditPayableModal({ ...editPayableModal, baixas: updated });
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-border bg-background font-sans font-bold tabular-nums text-[11px] focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-muted-foreground mb-0.5">
+                          Forma de Pagamento
+                        </label>
+                        <select
+                          value={b.formaPagamento}
+                          onChange={(e) => {
+                            const updated = [...editPayableModal.baixas];
+                            updated[idx] = { ...updated[idx], formaPagamento: e.target.value };
+                            setEditPayableModal({ ...editPayableModal, baixas: updated });
+                          }}
+                          className="w-full px-2 py-1.5 rounded-lg border border-border bg-background text-[11px] focus:ring-2 focus:ring-[#00A6FF] outline-none cursor-pointer"
+                        >
+                          <option value="PIX">PIX</option>
+                          <option value="BOLETO">Boleto Bancário</option>
+                          <option value="DEBITO_CONTA">Débito em Conta</option>
+                          <option value="TED">TED / Transferência</option>
+                          <option value="CARTAO_CREDITO">Cartão de Crédito</option>
+                        </select>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                editPayableModal.item?.status === "PAGO" && (
+                  <div className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
+                    <label className="block font-semibold text-emerald-900 mb-1">
+                      Data da Liquidação (Pagamento)
+                    </label>
+                    <input
+                      type="date"
+                      value={editPayableModal.dataPagamento}
+                      onChange={(e) =>
+                        setEditPayableModal({ ...editPayableModal, dataPagamento: e.target.value })
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-border bg-white font-mono focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                    />
+                  </div>
+                )
+              )}
 
               {editPayableModal.item?.anexos && editPayableModal.item.anexos.length > 0 && (
                 <div className="p-3 rounded-xl bg-slate-50 border border-border">
