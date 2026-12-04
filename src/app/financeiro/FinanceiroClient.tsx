@@ -45,6 +45,40 @@ interface FinanceiroClientProps {
   user: SessionUser;
 }
 
+function formatCurrencyInput(value: number | string | null | undefined): string {
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return "";
+  return num.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function maskCurrencyInput(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  if (!digits) return "";
+  const num = parseInt(digits, 10) / 100;
+  return num.toLocaleString("pt-BR", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+}
+
+function parseCurrencyInput(formatted: string | number | null | undefined): number {
+  if (typeof formatted === "number") return Number.isFinite(formatted) ? formatted : 0;
+  if (!formatted) return 0;
+  const cleaned = String(formatted).trim();
+  if (!cleaned) return 0;
+  // Se contém vírgula, assume formato pt-BR (1.596,10)
+  if (cleaned.includes(",")) {
+    const normalized = cleaned.replace(/\./g, "").replace(",", ".");
+    const parsed = parseFloat(normalized);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  const parsed = parseFloat(cleaned);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
 export default function FinanceiroClient({ user }: FinanceiroClientProps) {
   const [activeTab, setActiveTab] = useState<"pagar" | "receber" | "cartao" | "contas" | "extrato" | "fechamento" | "ia" | "logs">("pagar");
 
@@ -328,7 +362,10 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       const res = await fetch("/api/financeiro/contas-bancarias", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newAccountForm),
+        body: JSON.stringify({
+          ...newAccountForm,
+          saldoInicial: parseCurrencyInput(newAccountForm.saldoInicial),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -357,7 +394,10 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       const res = await fetch("/api/financeiro/cartoes", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newCardForm),
+        body: JSON.stringify({
+          ...newCardForm,
+          limite: parseCurrencyInput(newCardForm.limite),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -385,6 +425,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     try {
       const payload = {
         ...newCardExpenseForm,
+        valor: parseCurrencyInput(newCardExpenseForm.valor),
         cardId: newCardExpenseForm.cardId || selectedCardId || creditCards[0]?.id,
       };
 
@@ -423,7 +464,10 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       const res = await fetch("/api/financeiro/contas-pagar", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newPayableForm),
+        body: JSON.stringify({
+          ...newPayableForm,
+          valorOriginal: parseCurrencyInput(newPayableForm.valorOriginal),
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -458,14 +502,14 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
         baixaModal.tipo === "PAGAR"
           ? {
               dataPagamento: baixaModal.data,
-              valorPago: Number(baixaModal.valor),
+              valorPago: parseCurrencyInput(baixaModal.valor),
               formaPagamento: baixaModal.forma,
               cardId: baixaModal.cardId || (creditCards.length > 0 ? creditCards[0].id : null),
               totalParcelas: baixaModal.forma === "CARTAO_CREDITO" ? baixaModal.totalParcelas : 1,
             }
           : {
               dataRecebimento: baixaModal.data,
-              valorRecebido: Number(baixaModal.valor),
+              valorRecebido: parseCurrencyInput(baixaModal.valor),
               formaPagamento: baixaModal.forma,
             };
 
@@ -620,7 +664,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     setEditPayableModal({
       open: true,
       item: p,
-      valor: String(p.valorOriginal),
+      valor: formatCurrencyInput(p.valorOriginal),
       descricao: p.descricao,
       fornecedor: p.fornecedorNome,
       vencimento: new Date(p.dataVencimento).toISOString().slice(0, 10),
@@ -634,12 +678,13 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     if (!editPayableModal.item) return;
     setEditPayableModal((prev) => ({ ...prev, saving: true }));
     try {
+      const parsedVal = parseCurrencyInput(editPayableModal.valor);
       const res = await fetch(`/api/financeiro/contas-pagar/${editPayableModal.item.id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          valorOriginal: Number(editPayableModal.valor),
-          valorPago: editPayableModal.item.status === "PAGO" ? Number(editPayableModal.valor) : undefined,
+          valorOriginal: parsedVal,
+          valorPago: editPayableModal.item.status === "PAGO" ? parsedVal : undefined,
           descricao: editPayableModal.descricao,
           fornecedorNome: editPayableModal.fornecedor,
           dataVencimento: editPayableModal.vencimento,
@@ -701,7 +746,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     setEditReceivableModal({
       open: true,
       item,
-      valor: String(item.valorOriginal),
+      valor: formatCurrencyInput(item.valorOriginal),
       descricao: item.descricao,
       cliente: item.clienteNome,
       vencimento: item.dataVencimento ? new Date(item.dataVencimento).toISOString().slice(0, 10) : "",
@@ -719,7 +764,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          valorOriginal: Number(editReceivableModal.valor),
+          valorOriginal: parseCurrencyInput(editReceivableModal.valor),
           descricao: editReceivableModal.descricao,
           clienteNome: editReceivableModal.cliente,
           dataVencimento: editReceivableModal.vencimento,
@@ -1246,7 +1291,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                                         open: true,
                                         tipo: "PAGAR",
                                         item: p,
-                                        valor: String(p.valorOriginal - p.valorPago),
+                                        valor: formatCurrencyInput(p.valorOriginal - p.valorPago),
                                         data: new Date().toISOString().slice(0, 10),
                                         forma: "PIX",
                                         cardId: creditCards.length > 0 ? creditCards[0].id : "",
@@ -1405,7 +1450,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                                     open: true,
                                     tipo: "RECEBER",
                                     item: r,
-                                    valor: String(r.valorOriginal - r.valorRecebido),
+                                    valor: formatCurrencyInput(r.valorOriginal - r.valorRecebido),
                                     data: new Date().toISOString().slice(0, 10),
                                     forma: "PIX",
                                     cardId: "",
@@ -2481,13 +2526,13 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 <div>
                   <label className="block font-semibold text-muted-foreground mb-1">Valor (R$)</label>
                   <input
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     required
-                    placeholder="0.00"
+                    placeholder="0,00"
                     value={newPayableForm.valorOriginal}
-                    onChange={(e) => setNewPayableForm({ ...newPayableForm, valorOriginal: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none font-mono"
+                    onChange={(e) => setNewPayableForm({ ...newPayableForm, valorOriginal: maskCurrencyInput(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none font-sans font-bold tabular-nums"
                   />
                 </div>
                 <div>
@@ -2598,17 +2643,18 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
             </h3>
             <p className="text-xs text-muted-foreground">
               {baixaModal.item?.descricao} (Total original: R${" "}
-              {baixaModal.item?.valorOriginal?.toFixed(2)})
+              {formatCurrencyInput(baixaModal.item?.valorOriginal)})
             </p>
 
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block font-semibold text-muted-foreground mb-1">Valor Efetivo (R$)</label>
                 <input
-                  type="number"
-                  step="0.01"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
                   value={baixaModal.valor}
-                  onChange={(e) => setBaixaModal({ ...baixaModal, valor: e.target.value })}
+                  onChange={(e) => setBaixaModal({ ...baixaModal, valor: maskCurrencyInput(e.target.value) })}
                   className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums focus:ring-2 focus:ring-[#00A6FF] outline-none"
                 />
               </div>
@@ -2681,13 +2727,14 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                       className="w-full px-3 py-2 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none cursor-pointer font-medium"
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 18, 24].map((n) => {
-                        const valTotal = Number(baixaModal.valor) || 0;
-                        const valParcela = (valTotal / n).toFixed(2);
+                        const valTotal = parseCurrencyInput(baixaModal.valor);
+                        const valParcela = formatCurrencyInput(valTotal / n);
+                        const valTotalFmt = formatCurrencyInput(valTotal);
                         return (
                           <option key={n} value={n}>
                             {n === 1
-                              ? `1x de R$ ${valTotal.toFixed(2)} (À vista)`
-                              : `${n}x de R$ ${valParcela} (Total: R$ ${valTotal.toFixed(2)})`}
+                              ? `1x de R$ ${valTotalFmt} (À vista)`
+                              : `${n}x de R$ ${valParcela} (Total: R$ ${valTotalFmt})`}
                           </option>
                         );
                       })}
@@ -2794,12 +2841,12 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               <div>
                 <label className="block font-semibold text-muted-foreground mb-1">Saldo Inicial (R$)</label>
                 <input
-                  type="number"
-                  step="0.01"
-                  placeholder="0.00"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="0,00"
                   value={newAccountForm.saldoInicial}
-                  onChange={(e) => setNewAccountForm({ ...newAccountForm, saldoInicial: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-mono focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                  onChange={(e) => setNewAccountForm({ ...newAccountForm, saldoInicial: maskCurrencyInput(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums focus:ring-2 focus:ring-[#00A6FF] outline-none"
                 />
               </div>
 
@@ -2874,12 +2921,12 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 <div>
                   <label className="block font-semibold text-muted-foreground mb-1">Limite (R$)</label>
                   <input
-                    type="number"
-                    step="0.01"
-                    placeholder="0.00"
+                    type="text"
+                    inputMode="decimal"
+                    placeholder="0,00"
                     value={newCardForm.limite}
-                    onChange={(e) => setNewCardForm({ ...newCardForm, limite: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-mono focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                    onChange={(e) => setNewCardForm({ ...newCardForm, limite: maskCurrencyInput(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums focus:ring-2 focus:ring-[#00A6FF] outline-none"
                   />
                 </div>
                 <div>
@@ -3036,12 +3083,12 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 <div>
                   <label className="block font-semibold text-muted-foreground mb-1">Valor Total (R$)</label>
                   <input
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     required
-                    placeholder="0.00"
+                    placeholder="0,00"
                     value={newCardExpenseForm.valor}
-                    onChange={(e) => setNewCardExpenseForm({ ...newCardExpenseForm, valor: e.target.value })}
+                    onChange={(e) => setNewCardExpenseForm({ ...newCardExpenseForm, valor: maskCurrencyInput(e.target.value) })}
                     className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums focus:ring-2 focus:ring-[#00A6FF] outline-none"
                   />
                 </div>
@@ -3146,11 +3193,12 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 <div>
                   <label className="block font-semibold text-muted-foreground mb-1">Valor (R$)</label>
                   <input
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     required
+                    placeholder="0,00"
                     value={editPayableModal.valor}
-                    onChange={(e) => setEditPayableModal({ ...editPayableModal, valor: e.target.value })}
+                    onChange={(e) => setEditPayableModal({ ...editPayableModal, valor: maskCurrencyInput(e.target.value) })}
                     className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums text-red-600 focus:ring-2 focus:ring-[#00A6FF] outline-none"
                   />
                 </div>
@@ -3294,11 +3342,12 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 <div>
                   <label className="block font-semibold text-muted-foreground mb-1">Valor Líquido (R$)</label>
                   <input
-                    type="number"
-                    step="0.01"
+                    type="text"
+                    inputMode="decimal"
                     required
+                    placeholder="0,00"
                     value={editReceivableModal.valor}
-                    onChange={(e) => setEditReceivableModal({ ...editReceivableModal, valor: e.target.value })}
+                    onChange={(e) => setEditReceivableModal({ ...editReceivableModal, valor: maskCurrencyInput(e.target.value) })}
                     className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums text-emerald-600 focus:ring-2 focus:ring-emerald-500 outline-none"
                   />
                 </div>
