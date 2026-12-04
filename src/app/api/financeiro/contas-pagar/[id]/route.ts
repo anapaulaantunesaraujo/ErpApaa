@@ -87,7 +87,17 @@ export async function PATCH(
     const updated = await prisma.payable.update({
       where: { id },
       data: updateData,
-      include: { anexos: true, baixas: true },
+      include: {
+        anexos: {
+          select: {
+            id: true,
+            nomeOriginal: true,
+            categoria: true,
+            mimeType: true,
+          },
+        },
+        baixas: true,
+      },
     });
 
     return NextResponse.json({ success: true, item: updated });

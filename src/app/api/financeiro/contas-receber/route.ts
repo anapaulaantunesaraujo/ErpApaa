@@ -33,7 +33,14 @@ export async function GET(request: Request) {
     const receivables = await prisma.receivable.findMany({
       where,
       include: {
-        anexos: true,
+        anexos: {
+          select: {
+            id: true,
+            nomeOriginal: true,
+            categoria: true,
+            mimeType: true,
+          },
+        },
         baixas: true,
         nfseEmission: true,
       },

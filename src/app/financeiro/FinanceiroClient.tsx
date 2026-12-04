@@ -813,6 +813,9 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      if (data.item) {
+        setPayables((prev) => prev.map((p) => (p.id === data.item.id ? data.item : p)));
+      }
       setFeedbackMsg({ type: "success", text: "Lançamento atualizado com sucesso!" });
       setEditPayableModal((prev) => ({ ...prev, open: false }));
       loadFinanceiroData();
@@ -893,6 +896,9 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
+      if (data.item) {
+        setReceivables((prev) => prev.map((r) => (r.id === data.item.id ? data.item : r)));
+      }
       setFeedbackMsg({ type: "success", text: "Conta a receber atualizada com sucesso!" });
       setEditReceivableModal((prev) => ({ ...prev, open: false }));
       loadFinanceiroData();
