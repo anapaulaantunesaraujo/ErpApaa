@@ -131,6 +131,38 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
   const [payables, setPayables] = useState<any[]>([]);
   const [receivables, setReceivables] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+
+  // Ordenação das tabelas de Contas a Pagar e Contas a Receber
+  const [payableSort, setPayableSort] = useState<{
+    key: "dataVencimento" | "fornecedorNome" | "descricao" | "categoria" | "documento" | "valorOriginal" | "status" | "conciliado";
+    dir: "asc" | "desc";
+  }>({ key: "dataVencimento", dir: "asc" });
+
+  const togglePayableSort = (
+    key: "dataVencimento" | "fornecedorNome" | "descricao" | "categoria" | "documento" | "valorOriginal" | "status" | "conciliado"
+  ) => {
+    setPayableSort((prev) =>
+      prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }
+    );
+  };
+
+  const [receivableSort, setReceivableSort] = useState<{
+    key: "dataVencimento" | "clienteNome" | "descricao" | "numeroNf" | "valorOriginal" | "status" | "conciliado";
+    dir: "asc" | "desc";
+  }>({ key: "dataVencimento", dir: "asc" });
+
+  const toggleReceivableSort = (
+    key: "dataVencimento" | "clienteNome" | "descricao" | "numeroNf" | "valorOriginal" | "status" | "conciliado"
+  ) => {
+    setReceivableSort((prev) =>
+      prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }
+    );
+  };
+
+  const renderSortIcon = (colKey: string, activeKey: string, dir: "asc" | "desc") => {
+    if (colKey !== activeKey) return <span className="ml-1 opacity-40 text-[10px]">↕</span>;
+    return <span className="ml-1 text-[#00A6FF] text-[10px]">{dir === "asc" ? "▲" : "▼"}</span>;
+  };
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Contas Bancárias & Saldos Reais
@@ -1068,10 +1100,37 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       {/* ABA 1: CONTAS A PAGAR */}
       {/* ========================================================================= */}
       {activeTab === "pagar" && (() => {
-        const filteredPayables = payables.filter((p) => {
-          if (filterCategoria === "TODAS") return true;
-          return formatCategoriaNome(p.categoria) === filterCategoria;
-        });
+        const filteredPayables = payables
+          .filter((p) => {
+            if (filterCategoria === "TODAS") return true;
+            return formatCategoriaNome(p.categoria) === filterCategoria;
+          })
+          .sort((a, b) => {
+            const mult = payableSort.dir === "asc" ? 1 : -1;
+            switch (payableSort.key) {
+              case "dataVencimento":
+                return (new Date(a.dataVencimento).getTime() - new Date(b.dataVencimento).getTime()) * mult;
+              case "fornecedorNome":
+                return (a.fornecedorNome || "").localeCompare(b.fornecedorNome || "", "pt-BR", { sensitivity: "base" }) * mult;
+              case "descricao":
+                return (a.descricao || "").localeCompare(b.descricao || "", "pt-BR", { sensitivity: "base" }) * mult;
+              case "categoria":
+                return formatCategoriaNome(a.categoria).localeCompare(formatCategoriaNome(b.categoria), "pt-BR", { sensitivity: "base" }) * mult;
+              case "documento": {
+                const docA = a.numeroDocumento || a.anexos?.[0]?.nomeOriginal || "";
+                const docB = b.numeroDocumento || b.anexos?.[0]?.nomeOriginal || "";
+                return docA.localeCompare(docB, "pt-BR", { sensitivity: "base" }) * mult;
+              }
+              case "valorOriginal":
+                return ((a.valorOriginal || 0) - (b.valorOriginal || 0)) * mult;
+              case "status":
+                return (a.status || "").localeCompare(b.status || "", "pt-BR") * mult;
+              case "conciliado":
+                return (Number(Boolean(a.conciliado)) - Number(Boolean(b.conciliado))) * mult;
+              default:
+                return 0;
+            }
+          });
 
         const catMap = new Map<string, { nome: string; total: number; count: number; cor: string }>();
         const totalGeralPagar = payables.reduce((sum, p) => sum + (p.valorOriginal || 0), 0);
@@ -1209,14 +1268,62 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 <table className="w-full text-left text-xs min-w-[1000px]">
                   <thead className="bg-[#0B3D91] text-white uppercase tracking-wider font-bold">
                     <tr>
-                      <th className="py-2.5 px-3 whitespace-nowrap text-white">Vencimento</th>
-                      <th className="py-2.5 px-3 text-white">Fornecedor</th>
-                      <th className="py-2.5 px-3 text-white">Descrição</th>
-                      <th className="py-2.5 px-3 text-white">Categoria</th>
-                      <th className="py-2.5 px-3 text-white">Documento</th>
-                      <th className="py-2.5 px-3 text-right whitespace-nowrap text-white">Valor</th>
-                      <th className="py-2.5 px-2 text-center whitespace-nowrap text-white">Status</th>
-                      <th className="py-2.5 px-2 text-center whitespace-nowrap text-white">Conciliado</th>
+                      <th
+                        onClick={() => togglePayableSort("dataVencimento")}
+                        className="py-2.5 px-3 whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                        title="Ordenar por Vencimento"
+                      >
+                        Vencimento{renderSortIcon("dataVencimento", payableSort.key, payableSort.dir)}
+                      </th>
+                      <th
+                        onClick={() => togglePayableSort("fornecedorNome")}
+                        className="py-2.5 px-3 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                        title="Ordenar por Fornecedor"
+                      >
+                        Fornecedor{renderSortIcon("fornecedorNome", payableSort.key, payableSort.dir)}
+                      </th>
+                      <th
+                        onClick={() => togglePayableSort("descricao")}
+                        className="py-2.5 px-3 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                        title="Ordenar por Descrição"
+                      >
+                        Descrição{renderSortIcon("descricao", payableSort.key, payableSort.dir)}
+                      </th>
+                      <th
+                        onClick={() => togglePayableSort("categoria")}
+                        className="py-2.5 px-3 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                        title="Ordenar por Categoria"
+                      >
+                        Categoria{renderSortIcon("categoria", payableSort.key, payableSort.dir)}
+                      </th>
+                      <th
+                        onClick={() => togglePayableSort("documento")}
+                        className="py-2.5 px-3 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                        title="Ordenar por Documento"
+                      >
+                        Documento{renderSortIcon("documento", payableSort.key, payableSort.dir)}
+                      </th>
+                      <th
+                        onClick={() => togglePayableSort("valorOriginal")}
+                        className="py-2.5 px-3 text-right whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                        title="Ordenar por Valor"
+                      >
+                        Valor{renderSortIcon("valorOriginal", payableSort.key, payableSort.dir)}
+                      </th>
+                      <th
+                        onClick={() => togglePayableSort("status")}
+                        className="py-2.5 px-2 text-center whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                        title="Ordenar por Status"
+                      >
+                        Status{renderSortIcon("status", payableSort.key, payableSort.dir)}
+                      </th>
+                      <th
+                        onClick={() => togglePayableSort("conciliado")}
+                        className="py-2.5 px-2 text-center whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                        title="Ordenar por Conciliado"
+                      >
+                        Conciliado{renderSortIcon("conciliado", payableSort.key, payableSort.dir)}
+                      </th>
                       <th className="py-2.5 px-3 text-center whitespace-nowrap sticky right-0 bg-[#0B3D91] text-white z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.2)]">Ações</th>
                     </tr>
                   </thead>
@@ -1398,14 +1505,49 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               <table className="w-full text-left text-xs min-w-[950px]">
                 <thead className="bg-[#0B3D91] text-white uppercase tracking-wider font-bold">
                   <tr>
-                    <th className="py-2.5 px-3 whitespace-nowrap text-white">Vencimento</th>
-                    <th className="py-2.5 px-3 text-white">Cliente / Tomador</th>
-                    <th className="py-2.5 px-3 text-white">Descrição</th>
+                    <th
+                      onClick={() => toggleReceivableSort("dataVencimento")}
+                      className="py-2.5 px-3 whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                    >
+                      Vencimento{renderSortIcon("dataVencimento", receivableSort.key, receivableSort.dir)}
+                    </th>
+                    <th
+                      onClick={() => toggleReceivableSort("clienteNome")}
+                      className="py-2.5 px-3 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                    >
+                      Cliente / Tomador{renderSortIcon("clienteNome", receivableSort.key, receivableSort.dir)}
+                    </th>
+                    <th
+                      onClick={() => toggleReceivableSort("descricao")}
+                      className="py-2.5 px-3 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                    >
+                      Descrição{renderSortIcon("descricao", receivableSort.key, receivableSort.dir)}
+                    </th>
                     <th className="py-2.5 px-3 text-white">Documento</th>
-                    <th className="py-2.5 px-3 whitespace-nowrap text-white">Nº NF-e / NFS-e</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap text-white">Valor Líquido</th>
-                    <th className="py-2.5 px-2 text-center whitespace-nowrap text-white">Status</th>
-                    <th className="py-2.5 px-2 text-center whitespace-nowrap text-white">Conciliado</th>
+                    <th
+                      onClick={() => toggleReceivableSort("numeroNf")}
+                      className="py-2.5 px-3 whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                    >
+                      Nº NF-e / NFS-e{renderSortIcon("numeroNf", receivableSort.key, receivableSort.dir)}
+                    </th>
+                    <th
+                      onClick={() => toggleReceivableSort("valorOriginal")}
+                      className="py-2.5 px-3 text-right whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                    >
+                      Valor Líquido{renderSortIcon("valorOriginal", receivableSort.key, receivableSort.dir)}
+                    </th>
+                    <th
+                      onClick={() => toggleReceivableSort("status")}
+                      className="py-2.5 px-2 text-center whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                    >
+                      Status{renderSortIcon("status", receivableSort.key, receivableSort.dir)}
+                    </th>
+                    <th
+                      onClick={() => toggleReceivableSort("conciliado")}
+                      className="py-2.5 px-2 text-center whitespace-nowrap text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors"
+                    >
+                      Conciliado{renderSortIcon("conciliado", receivableSort.key, receivableSort.dir)}
+                    </th>
                     <th className="py-2.5 px-3 text-center whitespace-nowrap sticky right-0 bg-[#0B3D91] text-white z-10 shadow-[-4px_0_6px_-2px_rgba(0,0,0,0.2)]">Ações</th>
                   </tr>
                 </thead>
@@ -1428,7 +1570,29 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                       </td>
                     </tr>
                   ) : (
-                    receivables.map((r) => (
+                    [...receivables]
+                      .sort((a, b) => {
+                        const mult = receivableSort.dir === "asc" ? 1 : -1;
+                        switch (receivableSort.key) {
+                          case "dataVencimento":
+                            return (new Date(a.dataVencimento).getTime() - new Date(b.dataVencimento).getTime()) * mult;
+                          case "clienteNome":
+                            return (a.clienteNome || "").localeCompare(b.clienteNome || "", "pt-BR", { sensitivity: "base" }) * mult;
+                          case "descricao":
+                            return (a.descricao || "").localeCompare(b.descricao || "", "pt-BR", { sensitivity: "base" }) * mult;
+                          case "numeroNf":
+                            return (a.numeroNf || "").localeCompare(b.numeroNf || "", "pt-BR", { numeric: true }) * mult;
+                          case "valorOriginal":
+                            return ((a.valorOriginal || 0) - (b.valorOriginal || 0)) * mult;
+                          case "status":
+                            return (a.status || "").localeCompare(b.status || "", "pt-BR") * mult;
+                          case "conciliado":
+                            return (Number(Boolean(a.conciliado)) - Number(Boolean(b.conciliado))) * mult;
+                          default:
+                            return 0;
+                        }
+                      })
+                      .map((r) => (
                       <tr key={r.id} className="hover:bg-slate-50 transition-colors">
                         <td className="py-2.5 px-3 font-mono whitespace-nowrap">
                           {new Date(r.dataVencimento).toLocaleDateString("pt-BR")}
