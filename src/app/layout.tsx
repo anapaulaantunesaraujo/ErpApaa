@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import GlobalErrorReporter from "@/components/GlobalErrorReporter";
 
 export const metadata: Metadata = {
   title: "APAA Consultoria e Desenvolvimento | Soluções em Tecnologia",
@@ -19,6 +20,7 @@ export default function RootLayout({
   return (
     <html lang="pt-BR" className="h-full antialiased">
       <body className="min-h-full flex flex-col font-sans selection:bg-[#0B3D91] selection:text-white">
+        <GlobalErrorReporter />
         {children}
       </body>
     </html>

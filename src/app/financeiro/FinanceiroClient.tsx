@@ -80,7 +80,59 @@ function parseCurrencyInput(formatted: string | number | null | undefined): numb
 }
 
 export default function FinanceiroClient({ user }: FinanceiroClientProps) {
-  const [activeTab, setActiveTab] = useState<"pagar" | "receber" | "cartao" | "contas" | "extrato" | "fechamento" | "ia" | "logs">("pagar");
+  const [activeTab, setActiveTab] = useState<"pagar" | "receber" | "baixas" | "cartao" | "contas" | "extrato" | "fechamento" | "ia" | "logs">("pagar");
+
+  // Estados para Aba de Baixas & Liquidações
+  const [baixasList, setBaixasList] = useState<any[]>([]);
+  const [baixasFilters, setBaixasFilters] = useState({
+    busca: "",
+    tipo: "TODOS",
+    forma: "TODOS",
+    dataInicio: "",
+    dataFim: "",
+  });
+  const [baixasSort, setBaixasSort] = useState<{
+    key: "data" | "tipo" | "titulo" | "entidade" | "formaPagamento" | "valor";
+    dir: "asc" | "desc";
+  }>({ key: "data", dir: "desc" });
+
+  const toggleBaixasSort = (key: "data" | "tipo" | "titulo" | "entidade" | "formaPagamento" | "valor") => {
+    setBaixasSort((prev) =>
+      prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }
+    );
+  };
+
+  // Estados para Edição de Fechamento do Cartão, Sincronização de Faturas e Juros/Taxas
+  const [syncingCardInvoices, setSyncingCardInvoices] = useState(false);
+  const [editCardModal, setEditCardModal] = useState<{
+    open: boolean;
+    card: any;
+    diaFechamento: number;
+    diaVencimento: number;
+    limite: string;
+    saving: boolean;
+  }>({
+    open: false,
+    card: null,
+    diaFechamento: 5,
+    diaVencimento: 15,
+    limite: "",
+    saving: false,
+  });
+
+  const [cardFeeModal, setCardFeeModal] = useState<{
+    open: boolean;
+    tipoTaxa: string;
+    descricao: string;
+    valor: string;
+    saving: boolean;
+  }>({
+    open: false,
+    tipoTaxa: "Juros / Encargos",
+    descricao: "",
+    valor: "",
+    saving: false,
+  });
 
   // Estados para Logs & Diagnóstico da IA
   const [logsData, setLogsData] = useState<any[]>([]);
@@ -255,7 +307,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
   const [cardAnalytics, setCardAnalytics] = useState<any>(null);
   const [categories, setCategories] = useState<any[]>([]);
   const [filterCategoria, setFilterCategoria] = useState<string>("TODAS");
-  const [showCategoryReport, setShowCategoryReport] = useState<boolean>(true);
+  const [showCategoryReport, setShowCategoryReport] = useState<boolean>(false);
 
   const formatCategoriaNome = (cat?: string) => {
     if (!cat || cat === "GERAL") return "Despesas Gerais & Operacionais";
@@ -343,28 +395,33 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
   const [enviandoEmail, setEnviandoEmail] = useState(false);
 
   // Estado para análise de arquivo com IA
-  const [iaFile, setIaFile] = useState<File | null>(null);
+  const [iaFiles, setIaFiles] = useState<File[]>([]);
   const [analyzingIa, setAnalyzingIa] = useState(false);
   const [iaResult, setIaResult] = useState<any>(null);
+  const [iaBatchProgress, setIaBatchProgress] = useState<{ current: number; total: number; currentName: string } | null>(null);
+  const [iaBatchResults, setIaBatchResults] = useState<Array<{ name: string; ok: boolean; message: string; valor?: number }>>([]);
 
   // Carrega dados reais do banco de dados para o mês selecionado
   const loadFinanceiroData = async () => {
     setLoading(true);
     try {
       const compStr = `${selectedAno}-${String(selectedMes).padStart(2, "0")}`;
-      const [resPagar, resReceber, resExtrato] = await Promise.all([
+      const [resPagar, resReceber, resExtrato, resBaixas] = await Promise.all([
         fetch(`/api/financeiro/contas-pagar?competencia=${compStr}`),
         fetch(`/api/financeiro/contas-receber?competencia=${compStr}`),
         fetch(`/api/financeiro/extratos?mes=${selectedMes}&ano=${selectedAno}`),
+        fetch(`/api/financeiro/baixas?competencia=${compStr}`),
       ]);
 
       const dataPagar = await resPagar.json();
       const dataReceber = await resReceber.json();
       const dataExtrato = await resExtrato.json();
+      const dataBaixas = await resBaixas.json();
 
       if (dataPagar.items) setPayables(dataPagar.items);
       if (dataReceber.items) setReceivables(dataReceber.items);
       setExtratoStatement(dataExtrato.statement || null);
+      if (dataBaixas.items) setBaixasList(dataBaixas.items);
     } catch (err) {
       console.error(err);
     } finally {
@@ -486,6 +543,87 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       loadBankAccounts();
     } catch (err: any) {
       setFeedbackMsg({ type: "error", text: err.message || "Erro ao salvar conta bancária." });
+    }
+  };
+
+  const handleSyncCardInvoices = async (cardId?: string) => {
+    setSyncingCardInvoices(true);
+    try {
+      const res = await fetch("/api/financeiro/cartoes/sincronizar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cardId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setFeedbackMsg({ type: "success", text: data.message || "Faturas recalculadas com sucesso!" });
+      await loadCardsAndExpenses();
+    } catch (err: any) {
+      setFeedbackMsg({ type: "error", text: err.message || "Erro ao recalcular faturas." });
+    } finally {
+      setSyncingCardInvoices(false);
+    }
+  };
+
+  const handleSaveEditCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editCardModal.card) return;
+    setEditCardModal((prev) => ({ ...prev, saving: true }));
+    try {
+      const res = await fetch(`/api/financeiro/cartoes/${editCardModal.card.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          diaFechamento: editCardModal.diaFechamento,
+          diaVencimento: editCardModal.diaVencimento,
+          limite: parseCurrencyInput(editCardModal.limite),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setFeedbackMsg({
+        type: "success",
+        text: "Fechamento e vencimento do cartão atualizados e faturas recalculadas!",
+      });
+      setEditCardModal((prev) => ({ ...prev, open: false }));
+      await loadCardsAndExpenses();
+    } catch (err: any) {
+      setFeedbackMsg({ type: "error", text: err.message || "Erro ao atualizar cartão." });
+    } finally {
+      setEditCardModal((prev) => ({ ...prev, saving: false }));
+    }
+  };
+
+  const handleAddCardFee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetCardId = selectedCardId || creditCards[0]?.id;
+    if (!targetCardId) {
+      setFeedbackMsg({ type: "error", text: "Selecione ou cadastre um cartão primeiro." });
+      return;
+    }
+    setCardFeeModal((prev) => ({ ...prev, saving: true }));
+    try {
+      const res = await fetch("/api/financeiro/cartoes/taxas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cardId: targetCardId,
+          mes: selectedMes,
+          ano: selectedAno,
+          tipoTaxa: cardFeeModal.tipoTaxa,
+          descricao: cardFeeModal.descricao,
+          valor: parseCurrencyInput(cardFeeModal.valor),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setFeedbackMsg({ type: "success", text: data.message || "Taxa/juros incluído na fatura!" });
+      setCardFeeModal({ open: false, tipoTaxa: "Juros / Encargos", descricao: "", valor: "", saving: false });
+      await loadCardsAndExpenses();
+    } catch (err: any) {
+      setFeedbackMsg({ type: "error", text: err.message || "Erro ao incluir juros/taxas na fatura." });
+    } finally {
+      setCardFeeModal((prev) => ({ ...prev, saving: false }));
     }
   };
 
@@ -927,33 +1065,68 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     }
   };
 
+  const handleSelectIaFiles = (fileList: FileList | null) => {
+    if (!fileList) return;
+    const allowed = [".pdf", ".png", ".jpg", ".jpeg", ".xml"];
+    const filtered = Array.from(fileList).filter((f) => {
+      const lower = f.name.toLowerCase();
+      return allowed.some((ext) => lower.endsWith(ext));
+    });
+    setIaFiles(filtered);
+    setIaBatchResults([]);
+    setIaResult(null);
+  };
+
   const handleAnalyzeWithIA = async () => {
-    if (!iaFile) return;
+    if (iaFiles.length === 0) return;
     setAnalyzingIa(true);
     setIaResult(null);
+    setIaBatchResults([]);
+
+    const results: Array<{ name: string; ok: boolean; message: string; valor?: number }> = [];
+    let successCount = 0;
 
     try {
-      const formData = new FormData();
-      formData.append("file", iaFile);
+      for (let i = 0; i < iaFiles.length; i++) {
+        const file = iaFiles[i];
+        setIaBatchProgress({ current: i + 1, total: iaFiles.length, currentName: file.name });
+        try {
+          const formData = new FormData();
+          formData.append("file", file);
 
-      const res = await fetch("/api/financeiro/ia/analisar-arquivo", {
-        method: "POST",
-        body: formData,
-      });
+          const res = await fetch("/api/financeiro/ia/analisar-arquivo", {
+            method: "POST",
+            body: formData,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || "Falha na análise");
 
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+          successCount++;
+          if (iaFiles.length === 1) setIaResult(data);
+          results.push({
+            name: file.name,
+            ok: true,
+            message: `${data.createdType || data.analysis?.tipoDocumento || "Lançado"} — ${data.analysis?.descricao || "Processado"}`,
+            valor: data.analysis?.valor,
+          });
+        } catch (err: any) {
+          results.push({
+            name: file.name,
+            ok: false,
+            message: err.message || "Erro ao analisar arquivo",
+          });
+        }
+        setIaBatchResults([...results]);
+      }
 
-      setIaResult(data);
       setFeedbackMsg({
-        type: "success",
-        text: `Documento analisado com sucesso e classificado como: ${data.createdType}`,
+        type: successCount > 0 ? "success" : "error",
+        text: `Importação concluída: ${successCount} de ${iaFiles.length} arquivo(s) processado(s) com sucesso.`,
       });
       loadFinanceiroData();
-    } catch (err: any) {
-      setFeedbackMsg({ type: "error", text: err.message || "Erro na análise de IA." });
     } finally {
       setAnalyzingIa(false);
+      setIaBatchProgress(null);
     }
   };
 
@@ -1146,6 +1319,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
         {[
           { id: "pagar", label: "Contas a Pagar", icon: ArrowDownRight },
           { id: "receber", label: "Contas a Receber", icon: ArrowUpRight },
+          { id: "baixas", label: "Baixas & Liquidações", icon: CheckCircle2 },
           { id: "cartao", label: "Cartão de Crédito & Faturas", icon: CreditCardIcon },
           { id: "contas", label: "Contas Bancárias & Saldos", icon: Landmark },
           { id: "extrato", label: "Extrato & Conciliação Sicredi", icon: FileSpreadsheet },
@@ -1971,6 +2145,243 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       })()}
 
       {/* ========================================================================= */}
+      {/* ABA: BAIXAS & LIQUIDAÇÕES */}
+      {/* ========================================================================= */}
+      {activeTab === "baixas" && (() => {
+        const filteredBaixas = baixasList
+          .filter((b) => {
+            if (baixasFilters.tipo !== "TODOS" && b.tipo !== baixasFilters.tipo) return false;
+            if (baixasFilters.forma !== "TODOS" && b.formaPagamento !== baixasFilters.forma) return false;
+            if (!matchDateRange(b.data, baixasFilters.dataInicio, baixasFilters.dataFim)) return false;
+            if (baixasFilters.busca.trim()) {
+              const q = baixasFilters.busca.trim().toLowerCase();
+              const hay = [
+                b.payable?.descricao,
+                b.payable?.fornecedorNome,
+                b.receivable?.descricao,
+                b.receivable?.clienteNome,
+                b.formaPagamento,
+                b.observacoes,
+              ]
+                .filter(Boolean)
+                .join(" ")
+                .toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            const mult = baixasSort.dir === "asc" ? 1 : -1;
+            switch (baixasSort.key) {
+              case "data":
+                return (new Date(a.data).getTime() - new Date(b.data).getTime()) * mult;
+              case "tipo":
+                return (a.tipo || "").localeCompare(b.tipo || "", "pt-BR") * mult;
+              case "titulo": {
+                const tA = a.payable?.descricao || a.receivable?.descricao || "";
+                const tB = b.payable?.descricao || b.receivable?.descricao || "";
+                return tA.localeCompare(tB, "pt-BR", { sensitivity: "base" }) * mult;
+              }
+              case "entidade": {
+                const eA = a.payable?.fornecedorNome || a.receivable?.clienteNome || "";
+                const eB = b.payable?.fornecedorNome || b.receivable?.clienteNome || "";
+                return eA.localeCompare(eB, "pt-BR", { sensitivity: "base" }) * mult;
+              }
+              case "formaPagamento":
+                return (a.formaPagamento || "").localeCompare(b.formaPagamento || "", "pt-BR") * mult;
+              case "valor":
+                return ((a.valor || 0) - (b.valor || 0)) * mult;
+              default:
+                return 0;
+            }
+          });
+
+        const totalPagamentos = filteredBaixas.filter((b) => b.tipo === "PAGAMENTO").reduce((s, b) => s + (b.valor || 0), 0);
+        const totalRecebimentos = filteredBaixas.filter((b) => b.tipo === "RECEBIMENTO").reduce((s, b) => s + (b.valor || 0), 0);
+
+        return (
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <h2 className="text-lg font-bold text-foreground">Baixas & Liquidações ({String(selectedMes).padStart(2, "0")}/{selectedAno})</h2>
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-muted-foreground font-semibold">
+                  {filteredBaixas.length} registro(s)
+                </span>
+              </div>
+              <div className="flex items-center gap-3 text-xs">
+                <span className="px-3 py-1.5 rounded-xl bg-red-50 border border-red-200 text-red-700 font-bold tabular-nums">
+                  Saídas: R$ {totalPagamentos.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                </span>
+                <span className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold tabular-nums">
+                  Entradas: R$ {totalRecebimentos.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+
+            <div className="bg-card border border-border rounded-2xl p-3 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end">
+              <div className="lg:col-span-2">
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Buscar (Título / Fornecedor / Cliente / Obs)</label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Filtrar baixa..."
+                    value={baixasFilters.busca}
+                    onChange={(e) => setBaixasFilters({ ...baixasFilters, busca: e.target.value })}
+                    className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Tipo</label>
+                <select
+                  value={baixasFilters.tipo}
+                  onChange={(e) => setBaixasFilters({ ...baixasFilters, tipo: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+                >
+                  <option value="TODOS">Todos</option>
+                  <option value="PAGAMENTO">Pagamento (Saída)</option>
+                  <option value="RECEBIMENTO">Recebimento (Entrada)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Forma de Pagamento</label>
+                <select
+                  value={baixasFilters.forma}
+                  onChange={(e) => setBaixasFilters({ ...baixasFilters, forma: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+                >
+                  <option value="TODOS">Todas</option>
+                  <option value="PIX">PIX</option>
+                  <option value="BOLETO">Boleto Bancário</option>
+                  <option value="DEBITO_CONTA">Débito em Conta</option>
+                  <option value="TED">TED / Transferência</option>
+                  <option value="CARTAO_CREDITO">Cartão de Crédito</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Inicial</label>
+                <input
+                  type="date"
+                  value={baixasFilters.dataInicio}
+                  onChange={(e) => setBaixasFilters({ ...baixasFilters, dataInicio: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+                />
+              </div>
+              <div className="flex items-end gap-1.5">
+                <div className="flex-1">
+                  <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Final</label>
+                  <input
+                    type="date"
+                    value={baixasFilters.dataFim}
+                    onChange={(e) => setBaixasFilters({ ...baixasFilters, dataFim: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+                  />
+                </div>
+                {(baixasFilters.busca || baixasFilters.tipo !== "TODOS" || baixasFilters.forma !== "TODOS" || baixasFilters.dataInicio || baixasFilters.dataFim) && (
+                  <button
+                    type="button"
+                    onClick={() => setBaixasFilters({ busca: "", tipo: "TODOS", forma: "TODOS", dataInicio: "", dataFim: "" })}
+                    className="px-2.5 py-1.5 rounded-xl border border-border bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[900px]">
+                  <thead className="bg-[#0B3D91] text-white uppercase tracking-wider font-bold">
+                    <tr>
+                      <th onClick={() => toggleBaixasSort("data")} className="py-2.5 px-3 cursor-pointer select-none hover:bg-[#082e6e]">
+                        Data Liquidação{renderSortIcon("data", baixasSort.key, baixasSort.dir)}
+                      </th>
+                      <th onClick={() => toggleBaixasSort("tipo")} className="py-2.5 px-3 cursor-pointer select-none hover:bg-[#082e6e]">
+                        Tipo{renderSortIcon("tipo", baixasSort.key, baixasSort.dir)}
+                      </th>
+                      <th onClick={() => toggleBaixasSort("entidade")} className="py-2.5 px-3 cursor-pointer select-none hover:bg-[#082e6e]">
+                        Fornecedor / Cliente{renderSortIcon("entidade", baixasSort.key, baixasSort.dir)}
+                      </th>
+                      <th onClick={() => toggleBaixasSort("titulo")} className="py-2.5 px-3 cursor-pointer select-none hover:bg-[#082e6e]">
+                        Descrição do Lançamento{renderSortIcon("titulo", baixasSort.key, baixasSort.dir)}
+                      </th>
+                      <th onClick={() => toggleBaixasSort("formaPagamento")} className="py-2.5 px-3 cursor-pointer select-none hover:bg-[#082e6e]">
+                        Forma{renderSortIcon("formaPagamento", baixasSort.key, baixasSort.dir)}
+                      </th>
+                      <th className="py-2.5 px-3">Observações</th>
+                      <th onClick={() => toggleBaixasSort("valor")} className="py-2.5 px-3 text-right cursor-pointer select-none hover:bg-[#082e6e]">
+                        Valor Baixado{renderSortIcon("valor", baixasSort.key, baixasSort.dir)}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border">
+                    {loading ? (
+                      <tr>
+                        <td colSpan={7} className="py-10 text-center">
+                          <div className="inline-flex flex-col items-center gap-2 text-[#0B3D91]">
+                            <Loader2 className="w-5 h-5 animate-spin" />
+                            <span className="text-xs font-semibold text-muted-foreground">Carregando baixas...</span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : filteredBaixas.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-8 text-center text-muted-foreground">
+                          Nenhuma baixa encontrada para os filtros selecionados.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredBaixas.map((b) => (
+                        <tr key={b.id} className="hover:bg-slate-50 transition-colors">
+                          <td className="py-2.5 px-3 font-mono whitespace-nowrap">
+                            {new Date(b.data).toLocaleDateString("pt-BR")}
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                b.tipo === "RECEBIMENTO"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-red-100 text-red-800"
+                              }`}
+                            >
+                              {b.tipo}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 font-semibold text-foreground max-w-[180px] truncate">
+                            {b.payable?.fornecedorNome || b.receivable?.clienteNome || "-"}
+                          </td>
+                          <td className="py-2.5 px-3 text-muted-foreground max-w-[220px] truncate">
+                            {b.payable?.descricao || b.receivable?.descricao || "-"}
+                          </td>
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-[10px]">
+                              {b.formaPagamento}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-muted-foreground max-w-[220px] truncate" title={b.observacoes || ""}>
+                            {b.observacoes || "-"}
+                          </td>
+                          <td
+                            className={`py-2.5 px-3 text-right font-sans font-bold tabular-nums whitespace-nowrap ${
+                              b.tipo === "RECEBIMENTO" ? "text-emerald-600" : "text-red-600"
+                            }`}
+                          >
+                            R$ {(b.valor || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ========================================================================= */}
       {/* ABA: CARTÃO DE CRÉDITO & FATURAS (COMPOSIÇÃO DE CUSTOS & NOTAS) */}
       {/* ========================================================================= */}
       {activeTab === "cartao" && (
@@ -1987,7 +2398,23 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => handleSyncCardInvoices()}
+                disabled={syncingCardInvoices}
+                className="px-3 py-2 rounded-xl border border-[#0B3D91]/30 bg-blue-50 text-[#0B3D91] hover:bg-blue-100 font-semibold text-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                title="Puxar todas as notas baixadas com Cartão de Crédito e calcular cada parcela na fatura correta"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingCardInvoices ? "animate-spin" : ""}`} />
+                <span>{syncingCardInvoices ? "Recalculando..." : "Recalcular Faturas das Baixas"}</span>
+              </button>
+              <button
+                onClick={() => setCardFeeModal({ open: true, tipoTaxa: "Juros / Encargos", descricao: "", valor: "", saving: false })}
+                className="px-3 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Incluir Juros / Taxas</span>
+              </button>
               <button
                 onClick={() => setShowNewCardModal(true)}
                 className="px-3.5 py-2 rounded-xl border border-border text-foreground hover:bg-muted font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
@@ -2038,7 +2465,27 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                     </div>
                     <div className="text-right">
                       <span className="text-[10px] text-muted-foreground block uppercase">Fecha / Vence</span>
-                      <span className="font-sans font-semibold tabular-nums">Dia {card.diaFechamento} / {card.diaVencimento}</span>
+                      <div className="flex items-center justify-end gap-1.5">
+                        <span className="font-sans font-semibold tabular-nums">Dia {card.diaFechamento} / {card.diaVencimento}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditCardModal({
+                              open: true,
+                              card,
+                              diaFechamento: card.diaFechamento || 5,
+                              diaVencimento: card.diaVencimento || 15,
+                              limite: formatCurrencyInput(card.limite || 0),
+                              saving: false,
+                            });
+                          }}
+                          title="Editar dia de fechamento e vencimento do cartão"
+                          className="p-1 rounded-lg bg-slate-100 hover:bg-blue-100 text-[#0B3D91] cursor-pointer"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -3078,20 +3525,51 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
             <div className="mt-4 p-6 border-2 border-dashed border-border rounded-2xl text-center bg-slate-50">
               <UploadCloud className="w-10 h-10 text-muted-foreground mx-auto mb-2" />
               <p className="text-xs font-semibold text-foreground">
-                Selecione ou arraste o arquivo do documento
+                Selecione um, vários arquivos ou uma pasta inteira de documentos
               </p>
               <p className="text-[11px] text-muted-foreground mt-0.5">
                 Formatos aceitos: PDF, Imagens (PNG, JPG), XML (NF-e/NFS-e)
               </p>
-              <input
-                type="file"
-                accept=".pdf,.png,.jpg,.jpeg,.xml"
-                onChange={(e) => setIaFile(e.target.files?.[0] || null)}
-                className="mt-4 text-xs file:mr-2 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:bg-[#0B3D91] file:text-white cursor-pointer"
-              />
 
-              {iaFile && (
-                <div className="mt-4">
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
+                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0B3D91] hover:bg-[#082e6e] text-white font-semibold text-xs cursor-pointer shadow-xs transition-all">
+                  <FileText className="w-4 h-4" />
+                  <span>Selecionar Arquivos (Vários)</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept=".pdf,.png,.jpg,.jpeg,.xml"
+                    onChange={(e) => handleSelectIaFiles(e.target.files)}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-800 text-white font-semibold text-xs cursor-pointer shadow-xs transition-all">
+                  <FolderArchive className="w-4 h-4" />
+                  <span>Selecionar Pasta Inteira</span>
+                  <input
+                    type="file"
+                    multiple
+                    {...({ webkitdirectory: "", directory: "" } as any)}
+                    onChange={(e) => handleSelectIaFiles(e.target.files)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              {iaFiles.length > 0 && (
+                <div className="mt-4 space-y-3">
+                  <p className="text-xs font-bold text-[#0B3D91]">
+                    {iaFiles.length} arquivo(s) selecionado(s) pronto(s) para importação
+                  </p>
+                  <div className="max-h-32 overflow-y-auto bg-white border border-border rounded-xl p-2 text-left text-[11px] space-y-1">
+                    {iaFiles.map((f, idx) => (
+                      <div key={idx} className="flex items-center justify-between gap-2 px-2 py-0.5 rounded hover:bg-slate-50">
+                        <span className="truncate font-medium text-foreground">{f.name}</span>
+                        <span className="text-muted-foreground shrink-0">{(f.size / 1024).toFixed(1)} KB</span>
+                      </div>
+                    ))}
+                  </div>
                   <button
                     onClick={handleAnalyzeWithIA}
                     disabled={analyzingIa}
@@ -3100,18 +3578,51 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                     {analyzingIa ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>A Inteligência Artificial está lendo o documento...</span>
+                        <span>
+                          {iaBatchProgress
+                            ? `Processando ${iaBatchProgress.current} de ${iaBatchProgress.total}: ${iaBatchProgress.currentName}...`
+                            : "A Inteligência Artificial está lendo os documentos..."}
+                        </span>
                       </>
                     ) : (
                       <>
                         <Bot className="w-4 h-4" />
-                        <span>Analisar e Lançar com IA</span>
+                        <span>Importar Todos com IA ({iaFiles.length})</span>
                       </>
                     )}
                   </button>
                 </div>
               )}
             </div>
+
+            {/* Resumo da Importação em Lote */}
+            {iaBatchResults.length > 0 && (
+              <div className="mt-5 p-4 rounded-xl bg-slate-50 border border-border text-xs space-y-2">
+                <p className="font-bold text-foreground">
+                  Resultado da Importação em Lote ({iaBatchResults.filter((r) => r.ok).length}/{iaBatchResults.length} com sucesso)
+                </p>
+                <div className="max-h-56 overflow-y-auto space-y-1.5">
+                  {iaBatchResults.map((r, i) => (
+                    <div
+                      key={i}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-lg border text-[11px] ${
+                        r.ok ? "bg-emerald-50/70 border-emerald-200 text-emerald-900" : "bg-red-50/70 border-red-200 text-red-900"
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold truncate">{r.name}</p>
+                        <p className="text-[10px] opacity-80 truncate">{r.message}</p>
+                      </div>
+                      {r.ok && r.valor !== undefined && (
+                        <span className="font-bold tabular-nums shrink-0">
+                          R$ {r.valor.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Resultado da Análise */}
             {iaResult && (
@@ -4328,6 +4839,154 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm cursor-pointer flex items-center gap-1.5"
                 >
                   {editReceivableModal.saving ? <Loader2 className="w-4 h-4 animate-spin" /> : "Salvar Alterações"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+      {/* Modal: Editar Fechamento / Vencimento do Cartão */}
+      {editCardModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-sm p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3 className="text-base font-bold text-foreground">
+                Configurar Fechamento — {editCardModal.card?.nome}
+              </h3>
+              <button
+                onClick={() => setEditCardModal({ ...editCardModal, open: false })}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveEditCard} className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Dia que Fecha a Fatura</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    required
+                    value={editCardModal.diaFechamento}
+                    onChange={(e) => setEditCardModal({ ...editCardModal, diaFechamento: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold text-center"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">Dia de Vencimento</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={31}
+                    required
+                    value={editCardModal.diaVencimento}
+                    onChange={(e) => setEditCardModal({ ...editCardModal, diaVencimento: Number(e.target.value) })}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold text-center"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Limite (R$)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  value={editCardModal.limite}
+                  onChange={(e) => setEditCardModal({ ...editCardModal, limite: maskCurrencyInput(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums"
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                Ao salvar, todas as parcelas baixadas neste cartão serão recalculadas automaticamente nas faturas correspondentes.
+              </p>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditCardModal({ ...editCardModal, open: false })}
+                  className="px-4 py-2 rounded-xl border border-border text-muted-foreground font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={editCardModal.saving}
+                  className="px-5 py-2 rounded-xl bg-[#0B3D91] hover:bg-[#082e6e] text-white font-bold cursor-pointer"
+                >
+                  {editCardModal.saving ? "Salvando..." : "Salvar e Recalcular"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Incluir Juros / Taxas Adicionais na Fatura */}
+      {cardFeeModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-sm p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3 className="text-base font-bold text-foreground">
+                Incluir Juros / Taxas na Fatura ({String(selectedMes).padStart(2, "0")}/{selectedAno})
+              </h3>
+              <button
+                onClick={() => setCardFeeModal({ ...cardFeeModal, open: false })}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleAddCardFee} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Tipo de Encargo / Taxa</label>
+                <select
+                  value={cardFeeModal.tipoTaxa}
+                  onChange={(e) => setCardFeeModal({ ...cardFeeModal, tipoTaxa: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background outline-none cursor-pointer"
+                >
+                  <option value="Juros / Encargos">Juros / Encargos Rotativos</option>
+                  <option value="IOF">IOF (Imposto sobre Operações Financeiras)</option>
+                  <option value="Anuidade">Anuidade do Cartão</option>
+                  <option value="Multa por Atraso">Multa por Atraso</option>
+                  <option value="Taxa Adicional">Outra Taxa Adicional</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Descrição / Detalhe (Opcional)</label>
+                <input
+                  type="text"
+                  placeholder="Ex: IOF compras internacionais"
+                  value={cardFeeModal.descricao}
+                  onChange={(e) => setCardFeeModal({ ...cardFeeModal, descricao: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background outline-none"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Valor (R$)</label>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  required
+                  placeholder="0,00"
+                  value={cardFeeModal.valor}
+                  onChange={(e) => setCardFeeModal({ ...cardFeeModal, valor: maskCurrencyInput(e.target.value) })}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums text-red-600 outline-none"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCardFeeModal({ ...cardFeeModal, open: false })}
+                  className="px-4 py-2 rounded-xl border border-border text-muted-foreground font-semibold hover:bg-slate-100 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={cardFeeModal.saving}
+                  className="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold cursor-pointer"
+                >
+                  {cardFeeModal.saving ? "Incluindo..." : "Incluir na Fatura"}
                 </button>
               </div>
             </form>

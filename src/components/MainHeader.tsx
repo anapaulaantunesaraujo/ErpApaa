@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { BrandMark, Wordmark } from "@/components/Brand";
 import UserNav from "@/components/UserNav";
 import type { SessionUser } from "@/lib/auth";
-import { LayoutDashboard, Wallet, ReceiptText, Settings } from "lucide-react";
+import { LayoutDashboard, Wallet, ReceiptText, Settings, LifeBuoy } from "lucide-react";
 
 export default function MainHeader({ user }: { user: SessionUser }) {
   const pathname = usePathname();
@@ -14,6 +14,7 @@ export default function MainHeader({ user }: { user: SessionUser }) {
     { label: "Início", href: "/", icon: LayoutDashboard },
     { label: "Financeiro", href: "/financeiro", icon: Wallet },
     { label: "Emissor NFS-e", href: "/nfse", icon: ReceiptText },
+    { label: "Chamados", href: "/chamados", icon: LifeBuoy },
     { label: "Configurações", href: "/configuracoes", icon: Settings },
   ];
 

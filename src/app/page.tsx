@@ -43,8 +43,10 @@ export default async function HomePage() {
   }
 
   // 1. Busca dados REAIS agregados no banco de dados
-  let payablesPending: any[] = [];
-  let receivablesPending: any[] = [];
+  let payablesAll: any[] = [];
+  let receivablesAll: any[] = [];
+  let openInvoicesTotal = 0;
+  let expenseCategories: any[] = [];
   let nfseCount = 0;
   let clientsCount = 0;
   let latestPayables: any[] = [];
@@ -62,14 +64,14 @@ export default async function HomePage() {
       receivablesList,
       nfseList,
       statement,
+      openInvoices,
+      expCats,
     ] = await Promise.all([
       prisma.payable.findMany({
-        where: { status: { in: ["PENDENTE", "PARCIAL"] } },
-        select: { valorOriginal: true, valorPago: true },
+        select: { valorOriginal: true, valorPago: true, status: true, categoria: true },
       }),
       prisma.receivable.findMany({
-        where: { status: { in: ["PENDENTE", "PARCIAL"] } },
-        select: { valorOriginal: true, valorRecebido: true },
+        select: { valorOriginal: true, valorRecebido: true, status: true },
       }),
       prisma.nfseEmission.count({ where: { status: "EMITIDA" } }),
       prisma.customer.count({ where: { ativo: true } }),
@@ -92,21 +94,33 @@ export default async function HomePage() {
           transacoes: { take: 5, orderBy: { data: "desc" } },
         },
       }),
+      prisma.cardInvoice.findMany({
+        where: { status: "ABERTA" },
+        select: { valorTotal: true },
+      }),
+      prisma.expenseCategory.findMany({
+        select: { nome: true, cor: true },
+      }),
     ]);
 
-    payablesPending = payables;
-    receivablesPending = receivables;
+    payablesAll = payables;
+    receivablesAll = receivables;
     nfseCount = nfseC;
     clientsCount = clientsC;
     latestPayables = payablesList;
     latestReceivables = receivablesList;
     latestNfse = nfseList;
     latestStatement = statement;
+    openInvoicesTotal = openInvoices.reduce((s, inv) => s + (inv.valorTotal || 0), 0);
+    expenseCategories = expCats;
   } catch (err) {
     console.error("Aviso ao carregar dados reais do dashboard:", err);
   }
 
   // Cálculos dinâmicos com dados reais
+  const payablesPending = payablesAll.filter((p) => p.status === "PENDENTE" || p.status === "PARCIAL");
+  const receivablesPending = receivablesAll.filter((r) => r.status === "PENDENTE" || r.status === "PARCIAL");
+
   const totalPagarPendente = payablesPending.reduce(
     (acc, p) => acc + (p.valorOriginal - p.valorPago),
     0
@@ -115,6 +129,35 @@ export default async function HomePage() {
     (acc, r) => acc + (r.valorOriginal - r.valorRecebido),
     0
   );
+
+  const totalDespesas = payablesAll.reduce((acc, p) => acc + (p.valorOriginal || 0), 0);
+  const totalDespesasPagas = payablesAll.reduce((acc, p) => acc + (p.valorPago || 0), 0);
+  const totalReceitas = receivablesAll.reduce((acc, r) => acc + (r.valorOriginal || 0), 0);
+  const totalReceitasRecebidas = receivablesAll.reduce((acc, r) => acc + (r.valorRecebido || 0), 0);
+  const resultadoLiquido = totalReceitas - totalDespesas;
+  const margemOperacional = totalReceitas > 0 ? (resultadoLiquido / totalReceitas) * 100 : 0;
+  const taxaLiquidacao = totalDespesas > 0 ? (totalDespesasPagas / totalDespesas) * 100 : 100;
+
+  // Agrupamento de Gastos por Categoria
+  const catNameMap: Record<string, string> = {
+    IMPOSTOS: "Obrigações com o Governo (Impostos)",
+    PRODUTOS: "Compras de Insumos & Produtos",
+    SERVICOS: "Serviços de Terceiros & Contabilidade",
+    FATURA_CARTAO: "Fatura de Cartão de Crédito",
+    OUTROS: "Outros Gastos",
+  };
+  const catStatsMap = new Map<string, { nome: string; total: number; count: number; cor: string }>();
+  for (const p of payablesAll) {
+    const rawCat = p.categoria || "OUTROS";
+    const nome = catNameMap[rawCat] || rawCat;
+    const foundCat = expenseCategories.find((c) => c.nome === nome);
+    const cor = foundCat?.cor || "#0B3D91";
+    const cur = catStatsMap.get(nome) || { nome, total: 0, count: 0, cor };
+    cur.total += p.valorOriginal || 0;
+    cur.count += 1;
+    catStatsMap.set(nome, cur);
+  }
+  const gastosPorCategoria = Array.from(catStatsMap.values()).sort((a, b) => b.total - a.total);
 
   // Pilares institucionais da APAA Treinamento
   const brandServices = [
@@ -290,6 +333,128 @@ export default async function HomePage() {
               </a>
             </div>
           </Card>
+        </section>
+
+        {/* Dashboard de Saúde Financeira & Gastos por Categoria */}
+        <section className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
+                <Activity className="w-5 h-5 text-[#0B3D91]" />
+                <span>Saúde Financeira da Empresa</span>
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Indicadores consolidados de receitas, despesas, margem operacional e distribuição de gastos por categoria
+              </p>
+            </div>
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold self-start sm:self-auto ${
+                resultadoLiquido >= 0
+                  ? "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                  : "bg-red-100 text-red-800 border border-red-200"
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>
+                {resultadoLiquido >= 0
+                  ? `Saúde Positiva (Margem ${margemOperacional.toFixed(1)}%)`
+                  : "Atenção: Despesas acima das Receitas"}
+              </span>
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="bg-card border border-border rounded-2xl p-4 shadow-xs">
+              <p className="text-[11px] font-semibold uppercase text-muted-foreground">Receitas Totais</p>
+              <p className="text-xl font-bold text-emerald-600 tabular-nums mt-1">
+                R$ {totalReceitas.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Recebido: R$ {totalReceitasRecebidas.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+              </p>
+            </div>
+
+            <div className="bg-card border border-border rounded-2xl p-4 shadow-xs">
+              <p className="text-[11px] font-semibold uppercase text-muted-foreground">Despesas Totais</p>
+              <p className="text-xl font-bold text-red-600 tabular-nums mt-1">
+                R$ {totalDespesas.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Quitado: {taxaLiquidacao.toFixed(1)}% (R$ {totalDespesasPagas.toLocaleString("pt-BR", { minimumFractionDigits: 2 })})
+              </p>
+            </div>
+
+            <div className="bg-card border border-border rounded-2xl p-4 shadow-xs">
+              <p className="text-[11px] font-semibold uppercase text-muted-foreground">Resultado Líquido</p>
+              <p
+                className={`text-xl font-bold tabular-nums mt-1 ${
+                  resultadoLiquido >= 0 ? "text-[#0B3D91]" : "text-red-600"
+                }`}
+              >
+                {resultadoLiquido >= 0 ? "+" : "-"} R${" "}
+                {Math.abs(resultadoLiquido).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Saldo em Extrato: R$ {(latestStatement?.saldoFinal || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+              </p>
+            </div>
+
+            <div className="bg-card border border-border rounded-2xl p-4 shadow-xs">
+              <p className="text-[11px] font-semibold uppercase text-muted-foreground">Faturas de Cartão Abertas</p>
+              <p className="text-xl font-bold text-[#FF7A00] tabular-nums mt-1">
+                R$ {openInvoicesTotal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Compromissos futuros no cartão corporativo
+              </p>
+            </div>
+          </div>
+
+          {gastosPorCategoria.length > 0 && (
+            <div className="bg-card border border-border rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">Distribuição de Gastos por Categoria</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Total de <strong>R$ {totalDespesas.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</strong> distribuídos em{" "}
+                    <strong>{gastosPorCategoria.length} categorias</strong>
+                  </p>
+                </div>
+                <a href="/financeiro" className="text-xs font-semibold text-[#00A6FF] hover:underline">
+                  Gerenciar no Financeiro →
+                </a>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {gastosPorCategoria.map((cat) => {
+                  const perc = totalDespesas > 0 ? (cat.total / totalDespesas) * 100 : 0;
+                  return (
+                    <div key={cat.nome} className="p-3 rounded-xl border border-border bg-slate-50/70 space-y-1.5">
+                      <div className="flex items-center justify-between text-xs gap-2">
+                        <span className="font-semibold text-foreground truncate" title={cat.nome}>
+                          {cat.nome}
+                        </span>
+                        <span className="font-bold tabular-nums text-muted-foreground shrink-0">
+                          {perc.toFixed(1)}%
+                        </span>
+                      </div>
+                      <div className="w-full bg-slate-200 h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className="h-full rounded-full"
+                          style={{ width: `${perc}%`, backgroundColor: cat.cor }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-muted-foreground">{cat.count} conta(s)</span>
+                        <strong className="font-bold tabular-nums text-foreground">
+                          R$ {cat.total.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                        </strong>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Últimos Lançamentos Reais do Sistema */}
