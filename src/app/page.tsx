@@ -68,7 +68,13 @@ export default async function HomePage() {
       expCats,
     ] = await Promise.all([
       prisma.payable.findMany({
-        select: { valorOriginal: true, valorPago: true, status: true, categoria: true },
+        select: {
+          valorOriginal: true,
+          valorPago: true,
+          status: true,
+          categoria: true,
+          baixas: { select: { formaPagamento: true } },
+        },
       }),
       prisma.receivable.findMany({
         select: { valorOriginal: true, valorRecebido: true, status: true },
@@ -130,8 +136,15 @@ export default async function HomePage() {
     0
   );
 
-  const totalDespesas = payablesAll.reduce((acc, p) => acc + (p.valorOriginal || 0), 0);
-  const totalDespesasPagas = payablesAll.reduce((acc, p) => acc + (p.valorPago || 0), 0);
+  // Para o fluxo de caixa real (Despesas Totais e Resultado Líquido), exclui compras pagas no cartão
+  // quando já existe a fatura do cartão (evitando duplicidade e respeitando o mês de vencimento da fatura)
+  const payablesFluxoCaixa = payablesAll.filter((p) => {
+    const pagoNoCartao = p.baixas?.some((b: any) => b.formaPagamento === "CARTAO_CREDITO");
+    return !pagoNoCartao;
+  });
+
+  const totalDespesas = payablesFluxoCaixa.reduce((acc, p) => acc + (p.valorOriginal || 0), 0);
+  const totalDespesasPagas = payablesFluxoCaixa.reduce((acc, p) => acc + (p.valorPago || 0), 0);
   const totalReceitas = receivablesAll.reduce((acc, r) => acc + (r.valorOriginal || 0), 0);
   const totalReceitasRecebidas = receivablesAll.reduce((acc, r) => acc + (r.valorRecebido || 0), 0);
   const resultadoLiquido = totalReceitas - totalDespesas;

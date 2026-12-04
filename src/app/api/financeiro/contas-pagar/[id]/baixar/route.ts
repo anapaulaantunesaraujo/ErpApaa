@@ -104,9 +104,12 @@ export async function POST(
           valorDesconto: payable.valorDesconto + descontoNum,
           dataPagamento: new Date(dataPagamento),
           status: novoStatus,
+          ...(formaPagamento === "CARTAO_CREDITO"
+            ? { conciliado: true, dataConciliacao: new Date(dataPagamento) }
+            : {}),
         },
         include: {
-          anexos: true,
+          anexos: { select: { id: true, nomeOriginal: true, categoria: true, mimeType: true } },
           baixas: true,
         },
       }),

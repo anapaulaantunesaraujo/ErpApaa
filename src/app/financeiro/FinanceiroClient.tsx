@@ -102,6 +102,67 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     );
   };
 
+  // Estados para Conciliação Automática e Manual do Extrato
+  const [conciliatingAuto, setConciliatingAuto] = useState(false);
+  const [conciliateModal, setConciliateModal] = useState<{
+    open: boolean;
+    transaction: any;
+    selectedId: string;
+    saving: boolean;
+  }>({
+    open: false,
+    transaction: null,
+    selectedId: "",
+    saving: false,
+  });
+
+  const handleAutoConciliate = async () => {
+    setConciliatingAuto(true);
+    try {
+      const res = await fetch("/api/financeiro/conciliacao", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "auto", mes: selectedMes, ano: selectedAno }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setFeedbackMsg({ type: "success", text: data.message });
+      await loadFinanceiroData();
+    } catch (err: any) {
+      setFeedbackMsg({ type: "error", text: err.message || "Erro na conciliação automática." });
+    } finally {
+      setConciliatingAuto(false);
+    }
+  };
+
+  const handleSaveManualConciliation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!conciliateModal.transaction) return;
+    setConciliateModal((prev) => ({ ...prev, saving: true }));
+    try {
+      const isCredit = conciliateModal.transaction.valor > 0;
+      const res = await fetch("/api/financeiro/conciliacao", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "manual",
+          transactionId: conciliateModal.transaction.id,
+          payableId: !isCredit ? conciliateModal.selectedId || null : null,
+          receivableId: isCredit ? conciliateModal.selectedId || null : null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setFeedbackMsg({ type: "success", text: data.message });
+      setConciliateModal({ open: false, transaction: null, selectedId: "", saving: false });
+      await loadFinanceiroData();
+    } catch (err: any) {
+      setFeedbackMsg({ type: "error", text: err.message || "Erro ao conciliar movimentação." });
+    } finally {
+      setConciliateModal((prev) => ({ ...prev, saving: false }));
+    }
+  };
+
   // Estados para Edição de Fechamento do Cartão, Sincronização de Faturas e Juros/Taxas
   const [syncingCardInvoices, setSyncingCardInvoices] = useState(false);
   const [editCardModal, setEditCardModal] = useState<{
@@ -3046,6 +3107,16 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   📁 Novembro / 2026
                 </button>
 
+                <button
+                  type="button"
+                  onClick={handleAutoConciliate}
+                  disabled={conciliatingAuto}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#00A6FF] hover:bg-[#0091e0] text-[#06152d] font-bold text-xs shadow-sm transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${conciliatingAuto ? "animate-spin" : ""}`} />
+                  <span>{conciliatingAuto ? "Conciliando..." : "Conciliar Automaticamente"}</span>
+                </button>
+
                 <a
                   href={`/api/financeiro/conciliacao/exportar-excel?mes=${selectedMes}&ano=${selectedAno}`}
                   download
@@ -3192,8 +3263,11 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                       <th className="py-3 px-4 w-44 border-r border-white/20 text-center">
                         Valor deve ser exatamente igual ao extrato bancario
                       </th>
-                      <th className="py-3 px-4 w-44 text-center">
+                      <th className="py-3 px-4 w-44 text-center border-r border-white/20">
                         Saldo deve ser igual ao saldo da conta bancária
+                      </th>
+                      <th className="py-3 px-3 w-36 text-center">
+                        Vínculo com título
                       </th>
                     </tr>
 
@@ -3211,9 +3285,10 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                       <th onClick={() => toggleExtratoSort("valor")} className="py-2.5 px-4 text-right border-r border-white/20 cursor-pointer select-none hover:bg-[#0B3D91] transition-colors">
                         VALOR{renderSortIcon("valor", extratoSort.key, extratoSort.dir)}
                       </th>
-                      <th onClick={() => toggleExtratoSort("saldo")} className="py-2.5 px-4 text-right cursor-pointer select-none hover:bg-[#0B3D91] transition-colors">
+                      <th onClick={() => toggleExtratoSort("saldo")} className="py-2.5 px-4 text-right border-r border-white/20 cursor-pointer select-none hover:bg-[#0B3D91] transition-colors">
                         SALDO{renderSortIcon("saldo", extratoSort.key, extratoSort.dir)}
                       </th>
+                      <th className="py-2.5 px-3 text-center">CONCILIAÇÃO</th>
                     </tr>
                   </thead>
 
@@ -3226,9 +3301,10 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                         SALDO ANTERIOR
                       </td>
                       <td className="py-2 px-4 border-r border-slate-200 text-right"></td>
-                      <td className="py-2 px-4 text-right text-foreground">
+                      <td className="py-2 px-4 text-right text-foreground border-r border-slate-200">
                         R${(extratoStatement?.saldoInicial || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                       </td>
+                      <td className="py-2 px-3"></td>
                     </tr>
 
                     {/* Linhas das Transações */}
@@ -3299,8 +3375,43 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                           >
                             {t.valor < 0 ? "-" : ""}R${Math.abs(t.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                           </td>
-                          <td className="py-2 px-4 text-right text-foreground font-bold">
+                          <td className="py-2 px-4 text-right text-foreground font-bold border-r border-slate-200">
                             R${(t.saldo || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-2 px-3 text-center font-sans">
+                            {t.conciliado && (t.payableId || t.receivableId) ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConciliateModal({
+                                    open: true,
+                                    transaction: t,
+                                    selectedId: t.payableId || t.receivableId || "",
+                                    saving: false,
+                                  })
+                                }
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 hover:bg-emerald-200 text-[10px] font-bold cursor-pointer"
+                                title="Clique para alterar ou desvincular"
+                              >
+                                <Check className="w-3 h-3" />
+                                <span>Conciliado</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConciliateModal({
+                                    open: true,
+                                    transaction: t,
+                                    selectedId: "",
+                                    saving: false,
+                                  })
+                                }
+                                className="px-2.5 py-1 rounded-lg bg-[#0B3D91] hover:bg-[#082e6e] text-white text-[10px] font-semibold cursor-pointer"
+                              >
+                                Conciliar
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -4867,6 +4978,77 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
           </div>
         </div>
       )}
+      {/* Modal: Conciliação Manual de Linha do Extrato */}
+      {conciliateModal.open && conciliateModal.transaction && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3 className="text-base font-bold text-foreground">
+                Conciliar Movimentação do Extrato
+              </h3>
+              <button
+                onClick={() => setConciliateModal({ open: false, transaction: null, selectedId: "", saving: false })}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 rounded-xl bg-slate-50 border border-border text-xs space-y-1">
+              <p className="font-bold text-foreground">{conciliateModal.transaction.descricao}</p>
+              <p className="text-muted-foreground">
+                Data: <strong>{new Date(conciliateModal.transaction.data).toLocaleDateString("pt-BR")}</strong> · Valor:{" "}
+                <strong className={conciliateModal.transaction.valor < 0 ? "text-red-600" : "text-emerald-600"}>
+                  R$ {Math.abs(conciliateModal.transaction.valor).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                </strong>
+              </p>
+            </div>
+            <form onSubmit={handleSaveManualConciliation} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">
+                  {conciliateModal.transaction.valor > 0
+                    ? "Selecione a Conta a Receber correspondente:"
+                    : "Selecione a Conta a Pagar correspondente:"}
+                </label>
+                <select
+                  value={conciliateModal.selectedId}
+                  onChange={(e) => setConciliateModal({ ...conciliateModal, selectedId: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background outline-none cursor-pointer"
+                >
+                  <option value="">-- Sem vínculo (desvincular) --</option>
+                  {conciliateModal.transaction.valor > 0
+                    ? receivables.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.clienteNome} — {r.descricao} (R$ {r.valorOriginal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })})
+                        </option>
+                      ))
+                    : payables.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.fornecedorNome} — {p.descricao} (R$ {p.valorOriginal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })})
+                        </option>
+                      ))}
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setConciliateModal({ open: false, transaction: null, selectedId: "", saving: false })}
+                  className="px-4 py-2 rounded-xl border border-border text-muted-foreground font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={conciliateModal.saving}
+                  className="px-5 py-2 rounded-xl bg-[#0B3D91] hover:bg-[#082e6e] text-white font-bold cursor-pointer"
+                >
+                  {conciliateModal.saving ? "Salvando..." : "Salvar Conciliação"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Modal: Editar Fechamento / Vencimento do Cartão */}
       {editCardModal.open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">

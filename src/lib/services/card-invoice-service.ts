@@ -53,10 +53,65 @@ export async function recalcularTotalFatura(invoiceId: string): Promise<number> 
     _sum: { valor: true },
   });
   const total = Number((agg._sum.valor || 0).toFixed(2));
-  await prisma.cardInvoice.update({
+  const invoice = await prisma.cardInvoice.update({
     where: { id: invoiceId },
     data: { valorTotal: total },
+    include: { card: true },
   });
+
+  // Mantém uma linha correspondente de Conta a Pagar para a fatura no mês de vencimento
+  if (total > 0) {
+    const compLabel = `${String(invoice.mes).padStart(2, "0")}/${invoice.ano}`;
+    const descFatura = `Fatura ${invoice.card.nome} (${compLabel})`;
+
+    if (invoice.payableId) {
+      await prisma.payable
+        .update({
+          where: { id: invoice.payableId },
+          data: {
+            descricao: descFatura,
+            valorOriginal: total,
+            dataVencimento: invoice.dataVencimento,
+          },
+        })
+        .catch(() => {});
+    } else {
+      const existingPayable = await prisma.payable.findFirst({
+        where: {
+          categoria: "FATURA_CARTAO",
+          dataVencimento: {
+            gte: new Date(Date.UTC(invoice.ano, invoice.mes - 1, 1)),
+            lte: new Date(Date.UTC(invoice.ano, invoice.mes, 0, 23, 59, 59)),
+          },
+        },
+      });
+
+      if (existingPayable) {
+        await prisma.cardInvoice.update({
+          where: { id: invoice.id },
+          data: { payableId: existingPayable.id },
+        });
+      } else {
+        const createdPayable = await prisma.payable.create({
+          data: {
+            descricao: descFatura,
+            fornecedorNome: invoice.card.nome,
+            categoria: "FATURA_CARTAO",
+            valorOriginal: total,
+            dataCompetencia: new Date(Date.UTC(invoice.ano, invoice.mes - 1, 1)),
+            dataVencimento: invoice.dataVencimento,
+            status: "PENDENTE",
+            origem: "CARTAO_CREDITO",
+          },
+        });
+        await prisma.cardInvoice.update({
+          where: { id: invoice.id },
+          data: { payableId: createdPayable.id },
+        });
+      }
+    }
+  }
+
   return total;
 }
 
@@ -244,6 +299,15 @@ export async function sincronizarBaixasCartaoNasFaturas(targetCardId?: string) {
       observacoes: `Origem: Conta a Pagar #${pr.payable.id} (${pr.payable.descricao})`,
       payableId: pr.payable.id,
       anexos: pr.payable.anexos,
+    });
+
+    // Compras pagas no cartão de crédito ficam conciliadas com a fatura
+    await prisma.payable.update({
+      where: { id: pr.payable.id },
+      data: {
+        conciliado: true,
+        dataConciliacao: new Date(pr.data),
+      },
     });
 
     sincronizadas++;
