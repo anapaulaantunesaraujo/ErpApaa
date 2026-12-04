@@ -130,7 +130,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
   // Dados de Contas a Pagar e Receber
   const [payables, setPayables] = useState<any[]>([]);
   const [receivables, setReceivables] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Contas Bancárias & Saldos Reais
@@ -888,6 +888,12 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
 
         {/* Seletor de Competência Mês / Ano */}
         <div className="flex items-center gap-3">
+          {loading && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 border border-blue-200 text-[#0B3D91] text-xs font-semibold">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>Carregando...</span>
+            </div>
+          )}
           <div className="flex items-center gap-2 bg-slate-50 border border-border px-3 py-2 rounded-xl text-xs font-medium">
             <Calendar className="w-4 h-4 text-[#0B3D91]" />
             <span>Competência:</span>
@@ -929,12 +935,21 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               <ArrowDownRight className="w-4 h-4 stroke-[2.5]" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-red-600 mt-2 font-sans tabular-nums">
-            R$ {totalPagarPendente.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-          </p>
-          <p className="text-[11px] text-muted-foreground mt-1">
-            {payables.filter((p) => p.status === "PENDENTE").length} títulos aguardando liquidação
-          </p>
+          {loading ? (
+            <div className="mt-2 space-y-2 animate-pulse">
+              <div className="h-7 w-32 bg-slate-200 rounded-lg" />
+              <div className="h-3.5 w-40 bg-slate-100 rounded" />
+            </div>
+          ) : (
+            <>
+              <p className="text-2xl font-bold text-red-600 mt-2 font-sans tabular-nums">
+                R$ {totalPagarPendente.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                {payables.filter((p) => p.status === "PENDENTE").length} títulos aguardando liquidação
+              </p>
+            </>
+          )}
         </div>
 
         <div className="bg-card border border-border p-5 rounded-2xl shadow-xs">
@@ -944,12 +959,21 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               <ArrowUpRight className="w-4 h-4 stroke-[2.5]" />
             </div>
           </div>
-          <p className="text-2xl font-bold text-emerald-600 mt-2 font-sans tabular-nums">
-            R$ {totalReceberPendente.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-          </p>
-          <p className="text-[11px] text-muted-foreground mt-1">
-            {receivables.filter((r) => r.status === "PENDENTE").length} títulos a receber no mês
-          </p>
+          {loading ? (
+            <div className="mt-2 space-y-2 animate-pulse">
+              <div className="h-7 w-32 bg-slate-200 rounded-lg" />
+              <div className="h-3.5 w-36 bg-slate-100 rounded" />
+            </div>
+          ) : (
+            <>
+              <p className="text-2xl font-bold text-emerald-600 mt-2 font-sans tabular-nums">
+                R$ {totalReceberPendente.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                {receivables.filter((r) => r.status === "PENDENTE").length} títulos a receber no mês
+              </p>
+            </>
+          )}
         </div>
 
         <div className="bg-card border border-border p-5 rounded-2xl shadow-xs">
@@ -959,9 +983,16 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               <FileSpreadsheet className="w-4 h-4 stroke-[2.5]" />
             </div>
           </div>
-          <p className="text-lg font-bold text-foreground mt-2 font-sans tabular-nums">
-            {extratoStatement ? `${extratoStatement.transacoes?.length || 0} Lançamentos` : "Não Importado"}
-          </p>
+          {loading ? (
+            <div className="mt-2 space-y-2 animate-pulse">
+              <div className="h-6 w-28 bg-slate-200 rounded-lg" />
+              <div className="h-3.5 w-40 bg-slate-100 rounded" />
+            </div>
+          ) : (
+            <p className="text-lg font-bold text-foreground mt-2 font-sans tabular-nums">
+              {extratoStatement ? `${extratoStatement.transacoes?.length || 0} Lançamentos` : "Não Importado"}
+            </p>
+          )}
           <p className="text-[11px] text-muted-foreground mt-1">
             Extrato bancário da competência
           </p>
@@ -1172,7 +1203,18 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    {filteredPayables.length === 0 ? (
+                    {loading ? (
+                      <tr>
+                        <td colSpan={9} className="py-12 text-center">
+                          <div className="inline-flex flex-col items-center gap-2 text-[#0B3D91]">
+                            <Loader2 className="w-6 h-6 animate-spin" />
+                            <span className="text-xs font-semibold text-muted-foreground">
+                              Carregando lançamentos de {String(selectedMes).padStart(2, "0")}/{selectedAno}...
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : filteredPayables.length === 0 ? (
                       <tr>
                         <td colSpan={9} className="py-8 text-center text-muted-foreground">
                           {filterCategoria !== "TODAS"
@@ -1350,7 +1392,18 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {receivables.length === 0 ? (
+                  {loading ? (
+                    <tr>
+                      <td colSpan={9} className="py-12 text-center">
+                        <div className="inline-flex flex-col items-center gap-2 text-[#0B3D91]">
+                          <Loader2 className="w-6 h-6 animate-spin" />
+                          <span className="text-xs font-semibold text-muted-foreground">
+                            Carregando contas a receber de {String(selectedMes).padStart(2, "0")}/{selectedAno}...
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : receivables.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-8 text-center text-muted-foreground">
                         Nenhum registro de conta a receber para o período selecionado.
@@ -1985,7 +2038,18 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                     </tr>
 
                     {/* Linhas das Transações */}
-                    {extratoStatement?.transacoes && extratoStatement.transacoes.length > 0 ? (
+                    {loading ? (
+                      <tr>
+                        <td colSpan={5} className="py-10 text-center font-sans">
+                          <div className="inline-flex flex-col items-center gap-2 text-[#0B3D91]">
+                            <Loader2 className="w-6 h-6 animate-spin" />
+                            <span className="text-xs font-semibold text-muted-foreground">
+                              Carregando extrato bancário de {String(selectedMes).padStart(2, "0")}/{selectedAno}...
+                            </span>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : extratoStatement?.transacoes && extratoStatement.transacoes.length > 0 ? (
                       extratoStatement.transacoes.map((t: any) => (
                         <tr key={t.id} className="hover:bg-slate-50:bg-slate-800/30">
                           <td className="py-2 px-3 text-center border-r border-slate-200">
