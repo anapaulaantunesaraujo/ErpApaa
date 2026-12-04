@@ -2875,40 +2875,62 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   <span>Conta: <strong>{account.conta}</strong></span>
                 </div>
 
-                <div className="pt-3 border-t border-border space-y-2">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Saldo Inicial Cadastrado:</span>
-                    <span className="font-sans font-medium tabular-nums">R$ {account.saldoInicial.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}</span>
+                <div className="pt-3 border-t border-border space-y-2.5">
+                  <div className="p-3 rounded-xl bg-slate-50 border border-border flex items-center justify-between">
+                    <div>
+                      <span className="text-[11px] font-bold text-foreground uppercase block">
+                        Saldo Conforme Extrato
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        {account.dataUltimoExtrato
+                          ? `Último lançamento em ${new Date(account.dataUltimoExtrato).toLocaleDateString("pt-BR")} (${account.competenciaUltimoExtrato})`
+                          : `Saldo inicial cadastrado`}
+                      </span>
+                    </div>
+                    <strong className="text-base font-sans font-bold tabular-nums text-foreground">
+                      R$ {(account.saldoExtrato ?? account.saldoCalculado ?? account.saldoInicial).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                    </strong>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-emerald-600 flex items-center gap-1">
-                      <ArrowUpRight className="w-3.5 h-3.5" />
-                      Recebimentos Baixados:
-                    </span>
-                    <span className="font-sans text-emerald-600 font-semibold tabular-nums">
-                      + R$ {(account.totalEntradas || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-                    </span>
+                  <div className="space-y-1.5 px-1">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-emerald-600 flex items-center gap-1">
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                        Entradas após o extrato ({account.qtdEntradasPos || 0}):
+                      </span>
+                      <span className="font-sans text-emerald-600 font-semibold tabular-nums">
+                        + R$ {(account.totalEntradas || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-red-600 flex items-center gap-1">
+                        <ArrowDownRight className="w-3.5 h-3.5" />
+                        Saídas após o extrato ({account.qtdSaidasPos || 0}):
+                      </span>
+                      <span className="font-sans text-red-600 font-semibold tabular-nums">
+                        - R$ {(account.totalSaidas || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-red-600 flex items-center gap-1">
-                      <ArrowDownRight className="w-3.5 h-3.5" />
-                      Pagamentos Efetuados:
-                    </span>
-                    <span className="font-sans text-red-600 font-semibold tabular-nums">
-                      - R$ {(account.totalSaidas || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
-                    </span>
-                  </div>
-
-                  <div className="pt-2 border-t border-border flex items-center justify-between">
-                    <span className="text-xs font-bold text-foreground uppercase">Saldo Real Atual:</span>
+                  <div className="pt-2.5 border-t border-border flex items-center justify-between">
+                    <div>
+                      <span className="text-xs font-bold text-[#0B3D91] uppercase block">
+                        Saldo Previsto (Próximo Extrato)
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">
+                        Extrato + lançamentos com data posterior
+                      </span>
+                    </div>
                     <strong
                       className={`text-lg font-sans font-bold tabular-nums ${
-                        (account.saldoCalculado ?? account.saldoInicial) >= 0 ? "text-foreground" : "text-red-600"
+                        (account.saldoPrevisto ?? account.saldoCalculado ?? account.saldoInicial) >= 0
+                          ? "text-[#0B3D91]"
+                          : "text-red-600"
                       }`}
                     >
-                      R$ {(account.saldoCalculado ?? account.saldoInicial).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                      R$ {(account.saldoPrevisto ?? account.saldoCalculado ?? account.saldoInicial).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
                     </strong>
                   </div>
                 </div>

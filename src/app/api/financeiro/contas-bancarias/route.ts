@@ -14,10 +14,71 @@ export async function GET() {
       },
     });
 
-    // Calcula saldo real projetado por conta bancária:
-    // Saldo Inicial + Total Recebimentos Baixados - Total Pagamentos Baixados
+    // Busca o último extrato bancário importado para obter o saldo real atualizado e a data de corte
+    const ultimoExtrato = await prisma.bankStatement.findFirst({
+      orderBy: [{ ano: "desc" }, { mes: "desc" }, { createdAt: "desc" }],
+      include: {
+        transacoes: {
+          orderBy: [{ data: "desc" }, { createdAt: "desc" }],
+          take: 1,
+        },
+      },
+    });
+
+    const ultimaTrn = ultimoExtrato?.transacoes?.[0] || null;
+    const dataUltimoExtrato: Date | null = ultimaTrn?.data || ultimoExtrato?.dataFim || null;
+    const saldoUltimoExtrato: number | null =
+      ultimaTrn?.saldo !== undefined && ultimaTrn?.saldo !== null
+        ? ultimaTrn.saldo
+        : ultimoExtrato?.saldoFinal ?? null;
+
+    // Lançamentos feitos com data APÓS a última movimentação do último extrato lançado
+    let entradasPosExtrato = 0;
+    let saidasPosExtrato = 0;
+    let qtdEntradasPos = 0;
+    let qtdSaidasPos = 0;
+
+    if (dataUltimoExtrato) {
+      const [recebimentosPos, pagamentosPos] = await Promise.all([
+        prisma.receivable.findMany({
+          where: {
+            OR: [
+              { dataRecebimento: { gt: dataUltimoExtrato } },
+              { dataRecebimento: null, dataVencimento: { gt: dataUltimoExtrato } },
+            ],
+          },
+          select: { valorOriginal: true, valorRecebido: true, status: true },
+        }),
+        prisma.payable.findMany({
+          where: {
+            OR: [
+              { dataPagamento: { gt: dataUltimoExtrato } },
+              { dataPagamento: null, dataVencimento: { gt: dataUltimoExtrato } },
+            ],
+          },
+          include: {
+            baixas: { select: { formaPagamento: true } },
+          },
+        }),
+      ]);
+
+      for (const r of recebimentosPos) {
+        entradasPosExtrato += r.status === "RECEBIDO" ? r.valorRecebido || r.valorOriginal : r.valorOriginal;
+        qtdEntradasPos++;
+      }
+
+      for (const p of pagamentosPos) {
+        // Compras baixadas no cartão de crédito não saem diretamente da conta corrente no ato (saem na fatura)
+        const pagoNoCartao = p.baixas?.some((b) => b.formaPagamento === "CARTAO_CREDITO");
+        if (pagoNoCartao) continue;
+        saidasPosExtrato += p.status === "PAGO" ? p.valorPago || p.valorOriginal : p.valorOriginal;
+        qtdSaidasPos++;
+      }
+    }
+
+    // Calcula saldo real conforme extrato + saldo previsto para o próximo extrato
     const contasComSaldo = await Promise.all(
-      contas.map(async (c) => {
+      contas.map(async (c, idx) => {
         const recebimentos = await prisma.receivable.aggregate({
           where: {
             bankAccountId: c.id,
@@ -40,13 +101,35 @@ export async function GET() {
 
         const totalEntradas = recebimentos._sum.valorRecebido || 0;
         const totalSaidas = pagamentos._sum.valorPago || 0;
-        const saldoCalculado = c.saldoInicial + totalEntradas - totalSaidas;
+
+        // Vincula o extrato Sicredi à conta Sicredi (ou à primeira conta cadastrada)
+        const isContaDoExtrato =
+          ultimoExtrato &&
+          (c.banco.toLowerCase().includes((ultimoExtrato.banco || "sicredi").toLowerCase()) || idx === 0);
+
+        const saldoExtrato =
+          isContaDoExtrato && saldoUltimoExtrato !== null
+            ? saldoUltimoExtrato
+            : c.saldoInicial + totalEntradas - totalSaidas;
+
+        const entradasPrevistas = isContaDoExtrato ? Number(entradasPosExtrato.toFixed(2)) : totalEntradas;
+        const saidasPrevistas = isContaDoExtrato ? Number(saidasPosExtrato.toFixed(2)) : totalSaidas;
+        const saldoPrevisto = Number((saldoExtrato + entradasPrevistas - saidasPrevistas).toFixed(2));
 
         return {
           ...c,
-          totalEntradas,
-          totalSaidas,
-          saldoCalculado,
+          totalEntradas: entradasPrevistas,
+          totalSaidas: saidasPrevistas,
+          saldoCalculado: saldoExtrato,
+          saldoExtrato,
+          saldoPrevisto,
+          dataUltimoExtrato: isContaDoExtrato ? dataUltimoExtrato : null,
+          competenciaUltimoExtrato:
+            isContaDoExtrato && ultimoExtrato
+              ? `${String(ultimoExtrato.mes).padStart(2, "0")}/${ultimoExtrato.ano}`
+              : null,
+          qtdEntradasPos: isContaDoExtrato ? qtdEntradasPos : 0,
+          qtdSaidasPos: isContaDoExtrato ? qtdSaidasPos : 0,
         };
       })
     );
