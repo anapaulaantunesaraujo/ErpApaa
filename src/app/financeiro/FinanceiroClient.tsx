@@ -163,6 +163,76 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     if (colKey !== activeKey) return <span className="ml-1 opacity-40 text-[10px]">↕</span>;
     return <span className="ml-1 text-[#00A6FF] text-[10px]">{dir === "asc" ? "▲" : "▼"}</span>;
   };
+
+  // Filtros completos por aba
+  const [payableFilters, setPayableFilters] = useState({
+    busca: "",
+    status: "TODOS",
+    conciliado: "TODOS",
+    dataInicio: "",
+    dataFim: "",
+  });
+
+  const [receivableFilters, setReceivableFilters] = useState({
+    busca: "",
+    status: "TODOS",
+    conciliado: "TODOS",
+    dataInicio: "",
+    dataFim: "",
+  });
+
+  const [cardFilters, setCardFilters] = useState({
+    busca: "",
+    categoria: "TODAS",
+    parcelado: "TODOS",
+    dataInicio: "",
+    dataFim: "",
+  });
+  const [cardSort, setCardSort] = useState<{
+    key: "dataCompra" | "descricao" | "categoria" | "numeroNf" | "parcelaAtual" | "valor";
+    dir: "asc" | "desc";
+  }>({ key: "dataCompra", dir: "desc" });
+
+  const toggleCardSort = (
+    key: "dataCompra" | "descricao" | "categoria" | "numeroNf" | "parcelaAtual" | "valor"
+  ) => {
+    setCardSort((prev) =>
+      prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }
+    );
+  };
+
+  const [accountFilters, setAccountFilters] = useState({
+    busca: "",
+    tipo: "TODOS",
+    sortBy: "descricao_asc",
+  });
+
+  const [extratoFilters, setExtratoFilters] = useState({
+    busca: "",
+    tipo: "TODOS",
+    conciliado: "TODOS",
+    dataInicio: "",
+    dataFim: "",
+  });
+  const [extratoSort, setExtratoSort] = useState<{
+    key: "data" | "nf" | "descricao" | "valor" | "saldo";
+    dir: "asc" | "desc";
+  }>({ key: "data", dir: "asc" });
+
+  const toggleExtratoSort = (key: "data" | "nf" | "descricao" | "valor" | "saldo") => {
+    setExtratoSort((prev) =>
+      prev.key === key ? { key, dir: prev.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }
+    );
+  };
+
+  const matchDateRange = (dateValue: any, start: string, end: string) => {
+    if (!start && !end) return true;
+    if (!dateValue) return false;
+    const iso = new Date(dateValue).toISOString().slice(0, 10);
+    if (start && iso < start) return false;
+    if (end && iso > end) return false;
+    return true;
+  };
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   // Contas Bancárias & Saldos Reais
@@ -1102,8 +1172,26 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       {activeTab === "pagar" && (() => {
         const filteredPayables = payables
           .filter((p) => {
-            if (filterCategoria === "TODAS") return true;
-            return formatCategoriaNome(p.categoria) === filterCategoria;
+            if (filterCategoria !== "TODAS" && formatCategoriaNome(p.categoria) !== filterCategoria) return false;
+            if (payableFilters.status !== "TODOS" && p.status !== payableFilters.status) return false;
+            if (payableFilters.conciliado === "SIM" && !p.conciliado) return false;
+            if (payableFilters.conciliado === "NAO" && p.conciliado) return false;
+            if (!matchDateRange(p.dataVencimento, payableFilters.dataInicio, payableFilters.dataFim)) return false;
+            if (payableFilters.busca.trim()) {
+              const q = payableFilters.busca.trim().toLowerCase();
+              const hay = [
+                p.fornecedorNome,
+                p.descricao,
+                p.numeroDocumento,
+                formatCategoriaNome(p.categoria),
+                ...(p.anexos || []).map((a: any) => a.nomeOriginal),
+              ]
+                .filter(Boolean)
+                .join(" ")
+                .toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
           })
           .sort((a, b) => {
             const mult = payableSort.dir === "asc" ? 1 : -1;
@@ -1260,6 +1348,80 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   <Plus className="w-4 h-4" />
                   <span>Novo Pagamento</span>
                 </button>
+              </div>
+            </div>
+
+            <div className="bg-card border border-border rounded-2xl p-3 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end">
+              <div className="lg:col-span-2">
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Buscar (Fornecedor / Descrição / Doc)</label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Filtrar fornecedor, descrição ou NF..."
+                    value={payableFilters.busca}
+                    onChange={(e) => setPayableFilters({ ...payableFilters, busca: e.target.value })}
+                    className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Status</label>
+                <select
+                  value={payableFilters.status}
+                  onChange={(e) => setPayableFilters({ ...payableFilters, status: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+                >
+                  <option value="TODOS">Todos</option>
+                  <option value="PENDENTE">Pendente</option>
+                  <option value="PARCIAL">Parcial</option>
+                  <option value="PAGO">Pago / Baixado</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Conciliado</label>
+                <select
+                  value={payableFilters.conciliado}
+                  onChange={(e) => setPayableFilters({ ...payableFilters, conciliado: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+                >
+                  <option value="TODOS">Todos</option>
+                  <option value="SIM">Sim</option>
+                  <option value="NAO">Não</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Inicial</label>
+                <input
+                  type="date"
+                  value={payableFilters.dataInicio}
+                  onChange={(e) => setPayableFilters({ ...payableFilters, dataInicio: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+                />
+              </div>
+              <div className="flex items-end gap-1.5">
+                <div className="flex-1">
+                  <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Final</label>
+                  <input
+                    type="date"
+                    value={payableFilters.dataFim}
+                    onChange={(e) => setPayableFilters({ ...payableFilters, dataFim: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+                  />
+                </div>
+                {(payableFilters.busca || payableFilters.status !== "TODOS" || payableFilters.conciliado !== "TODOS" || payableFilters.dataInicio || payableFilters.dataFim || filterCategoria !== "TODAS") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPayableFilters({ busca: "", status: "TODOS", conciliado: "TODOS", dataInicio: "", dataFim: "" });
+                      setFilterCategoria("TODAS");
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl border border-border bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer whitespace-nowrap"
+                    title="Limpar todos os filtros"
+                  >
+                    Limpar
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1487,10 +1649,54 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       {/* ========================================================================= */}
       {/* ABA 2: CONTAS A RECEBER */}
       {/* ========================================================================= */}
-      {activeTab === "receber" && (
+      {activeTab === "receber" && (() => {
+        const filteredReceivables = receivables
+          .filter((r) => {
+            if (receivableFilters.status !== "TODOS" && r.status !== receivableFilters.status) return false;
+            if (receivableFilters.conciliado === "SIM" && !r.conciliado) return false;
+            if (receivableFilters.conciliado === "NAO" && r.conciliado) return false;
+            if (!matchDateRange(r.dataVencimento, receivableFilters.dataInicio, receivableFilters.dataFim)) return false;
+            if (receivableFilters.busca.trim()) {
+              const q = receivableFilters.busca.trim().toLowerCase();
+              const hay = [r.clienteNome, r.descricao, r.numeroNf, ...(r.anexos || []).map((a: any) => a.nomeOriginal)]
+                .filter(Boolean)
+                .join(" ")
+                .toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            const mult = receivableSort.dir === "asc" ? 1 : -1;
+            switch (receivableSort.key) {
+              case "dataVencimento":
+                return (new Date(a.dataVencimento).getTime() - new Date(b.dataVencimento).getTime()) * mult;
+              case "clienteNome":
+                return (a.clienteNome || "").localeCompare(b.clienteNome || "", "pt-BR", { sensitivity: "base" }) * mult;
+              case "descricao":
+                return (a.descricao || "").localeCompare(b.descricao || "", "pt-BR", { sensitivity: "base" }) * mult;
+              case "numeroNf":
+                return (a.numeroNf || "").localeCompare(b.numeroNf || "", "pt-BR", { numeric: true }) * mult;
+              case "valorOriginal":
+                return ((a.valorOriginal || 0) - (b.valorOriginal || 0)) * mult;
+              case "status":
+                return (a.status || "").localeCompare(b.status || "", "pt-BR") * mult;
+              case "conciliado":
+                return (Number(Boolean(a.conciliado)) - Number(Boolean(b.conciliado))) * mult;
+              default:
+                return 0;
+            }
+          });
+
+        return (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-foreground">Lançamentos de Contas a Receber</h2>
+            <div className="flex items-center gap-3">
+              <h2 className="text-lg font-bold text-foreground">Lançamentos de Contas a Receber</h2>
+              <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-100 text-muted-foreground font-semibold">
+                {filteredReceivables.length} títulos
+              </span>
+            </div>
             <a
               href="/nfse"
               className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#00A6FF] hover:bg-[#0091e0] text-white text-xs font-semibold shadow-sm transition-all cursor-pointer"
@@ -1498,6 +1704,76 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               <Plus className="w-4 h-4" />
               <span>Emitir NFS-e Nacional</span>
             </a>
+          </div>
+
+          <div className="bg-card border border-border rounded-2xl p-3 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end">
+            <div className="lg:col-span-2">
+              <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Buscar (Cliente / Descrição / NF)</label>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Filtrar cliente, descrição ou NF..."
+                  value={receivableFilters.busca}
+                  onChange={(e) => setReceivableFilters({ ...receivableFilters, busca: e.target.value })}
+                  className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Status</label>
+              <select
+                value={receivableFilters.status}
+                onChange={(e) => setReceivableFilters({ ...receivableFilters, status: e.target.value })}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+              >
+                <option value="TODOS">Todos</option>
+                <option value="PENDENTE">Pendente</option>
+                <option value="PARCIAL">Parcial</option>
+                <option value="RECEBIDO">Recebido / Baixado</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Conciliado</label>
+              <select
+                value={receivableFilters.conciliado}
+                onChange={(e) => setReceivableFilters({ ...receivableFilters, conciliado: e.target.value })}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+              >
+                <option value="TODOS">Todos</option>
+                <option value="SIM">Sim</option>
+                <option value="NAO">Não</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Inicial</label>
+              <input
+                type="date"
+                value={receivableFilters.dataInicio}
+                onChange={(e) => setReceivableFilters({ ...receivableFilters, dataInicio: e.target.value })}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+              />
+            </div>
+            <div className="flex items-end gap-1.5">
+              <div className="flex-1">
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Final</label>
+                <input
+                  type="date"
+                  value={receivableFilters.dataFim}
+                  onChange={(e) => setReceivableFilters({ ...receivableFilters, dataFim: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+                />
+              </div>
+              {(receivableFilters.busca || receivableFilters.status !== "TODOS" || receivableFilters.conciliado !== "TODOS" || receivableFilters.dataInicio || receivableFilters.dataFim) && (
+                <button
+                  type="button"
+                  onClick={() => setReceivableFilters({ busca: "", status: "TODOS", conciliado: "TODOS", dataInicio: "", dataFim: "" })}
+                  className="px-2.5 py-1.5 rounded-xl border border-border bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
@@ -1563,36 +1839,14 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                         </div>
                       </td>
                     </tr>
-                  ) : receivables.length === 0 ? (
+                  ) : filteredReceivables.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-8 text-center text-muted-foreground">
-                        Nenhum registro de conta a receber para o período selecionado.
+                        Nenhum registro de conta a receber encontrado para os filtros selecionados.
                       </td>
                     </tr>
                   ) : (
-                    [...receivables]
-                      .sort((a, b) => {
-                        const mult = receivableSort.dir === "asc" ? 1 : -1;
-                        switch (receivableSort.key) {
-                          case "dataVencimento":
-                            return (new Date(a.dataVencimento).getTime() - new Date(b.dataVencimento).getTime()) * mult;
-                          case "clienteNome":
-                            return (a.clienteNome || "").localeCompare(b.clienteNome || "", "pt-BR", { sensitivity: "base" }) * mult;
-                          case "descricao":
-                            return (a.descricao || "").localeCompare(b.descricao || "", "pt-BR", { sensitivity: "base" }) * mult;
-                          case "numeroNf":
-                            return (a.numeroNf || "").localeCompare(b.numeroNf || "", "pt-BR", { numeric: true }) * mult;
-                          case "valorOriginal":
-                            return ((a.valorOriginal || 0) - (b.valorOriginal || 0)) * mult;
-                          case "status":
-                            return (a.status || "").localeCompare(b.status || "", "pt-BR") * mult;
-                          case "conciliado":
-                            return (Number(Boolean(a.conciliado)) - Number(Boolean(b.conciliado))) * mult;
-                          default:
-                            return 0;
-                        }
-                      })
-                      .map((r) => (
+                    filteredReceivables.map((r) => (
                       <tr key={r.id} className="hover:bg-slate-50 transition-colors">
                         <td className="py-2.5 px-3 font-mono whitespace-nowrap">
                           {new Date(r.dataVencimento).toLocaleDateString("pt-BR")}
@@ -1707,7 +1961,8 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* ========================================================================= */}
       {/* ABA: CARTÃO DE CRÉDITO & FATURAS (COMPOSIÇÃO DE CUSTOS & NOTAS) */}
@@ -1829,12 +2084,55 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
           )}
 
           {/* Tabela de Compras que Compõem a Fatura do Mês */}
+          {(() => {
+            const filteredCardExpenses = cardExpenses
+              .filter((exp) => {
+                if (cardFilters.categoria !== "TODAS" && (exp.category?.nome || "Outros Gastos") !== cardFilters.categoria) return false;
+                if (cardFilters.parcelado === "AVISTA" && (exp.totalParcelas || 1) > 1) return false;
+                if (cardFilters.parcelado === "PARCELADA" && (exp.totalParcelas || 1) <= 1) return false;
+                if (!matchDateRange(exp.dataCompra, cardFilters.dataInicio, cardFilters.dataFim)) return false;
+                if (cardFilters.busca.trim()) {
+                  const q = cardFilters.busca.trim().toLowerCase();
+                  const hay = [exp.descricao, exp.estabelecimento, exp.numeroNf, exp.category?.nome]
+                    .filter(Boolean)
+                    .join(" ")
+                    .toLowerCase();
+                  if (!hay.includes(q)) return false;
+                }
+                return true;
+              })
+              .sort((a, b) => {
+                const mult = cardSort.dir === "asc" ? 1 : -1;
+                switch (cardSort.key) {
+                  case "dataCompra":
+                    return (new Date(a.dataCompra).getTime() - new Date(b.dataCompra).getTime()) * mult;
+                  case "descricao":
+                    return (a.descricao || "").localeCompare(b.descricao || "", "pt-BR", { sensitivity: "base" }) * mult;
+                  case "categoria":
+                    return (a.category?.nome || "Outros Gastos").localeCompare(b.category?.nome || "Outros Gastos", "pt-BR", { sensitivity: "base" }) * mult;
+                  case "numeroNf":
+                    return (a.numeroNf || "").localeCompare(b.numeroNf || "", "pt-BR", { numeric: true }) * mult;
+                  case "parcelaAtual":
+                    return ((a.parcelaAtual || 1) - (b.parcelaAtual || 1)) * mult;
+                  case "valor":
+                    return ((a.valor || 0) - (b.valor || 0)) * mult;
+                  default:
+                    return 0;
+                }
+              });
+
+            const cardCatNames = Array.from(new Set(cardExpenses.map((e) => e.category?.nome || "Outros Gastos"))).sort();
+
+            return (
           <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
             <div className="p-4 sm:p-6 border-b border-border flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
                   <Receipt className="w-4 h-4 text-[#0B3D91]" />
                   <span>Notas e Compras da Fatura ({selectedMes}/{selectedAno})</span>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-muted-foreground font-semibold">
+                    {filteredCardExpenses.length}
+                  </span>
                 </h3>
                 <p className="text-xs text-muted-foreground">
                   Notas de compras, cupons fiscais e serviços que compõem o valor a pagar do cartão
@@ -1850,27 +2148,109 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               </button>
             </div>
 
+            <div className="p-3 bg-slate-50/70 border-b border-border grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end">
+              <div className="lg:col-span-2">
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Buscar (Descrição / Estabelecimento / NF)</label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Filtrar compra, loja ou NF..."
+                    value={cardFilters.busca}
+                    onChange={(e) => setCardFilters({ ...cardFilters, busca: e.target.value })}
+                    className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-border bg-white focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Categoria</label>
+                <select
+                  value={cardFilters.categoria}
+                  onChange={(e) => setCardFilters({ ...cardFilters, categoria: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-white outline-none cursor-pointer"
+                >
+                  <option value="TODAS">Todas</option>
+                  {cardCatNames.map((cn) => (
+                    <option key={cn} value={cn}>{cn}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Parcelamento</label>
+                <select
+                  value={cardFilters.parcelado}
+                  onChange={(e) => setCardFilters({ ...cardFilters, parcelado: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-white outline-none cursor-pointer"
+                >
+                  <option value="TODOS">Todos</option>
+                  <option value="AVISTA">À vista (1x)</option>
+                  <option value="PARCELADA">Parceladas (2x+)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Compra Inicial</label>
+                <input
+                  type="date"
+                  value={cardFilters.dataInicio}
+                  onChange={(e) => setCardFilters({ ...cardFilters, dataInicio: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-white outline-none"
+                />
+              </div>
+              <div className="flex items-end gap-1.5">
+                <div className="flex-1">
+                  <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Compra Final</label>
+                  <input
+                    type="date"
+                    value={cardFilters.dataFim}
+                    onChange={(e) => setCardFilters({ ...cardFilters, dataFim: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-white outline-none"
+                  />
+                </div>
+                {(cardFilters.busca || cardFilters.categoria !== "TODAS" || cardFilters.parcelado !== "TODOS" || cardFilters.dataInicio || cardFilters.dataFim) && (
+                  <button
+                    type="button"
+                    onClick={() => setCardFilters({ busca: "", categoria: "TODAS", parcelado: "TODOS", dataInicio: "", dataFim: "" })}
+                    className="px-2.5 py-1.5 rounded-xl border border-border bg-white hover:bg-slate-100 text-slate-700 font-semibold cursor-pointer"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+            </div>
+
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#0B3D91] text-white uppercase font-bold">
                   <tr>
-                    <th className="py-3 px-4 text-white">Data Compra</th>
-                    <th className="py-3 px-4 text-white">Descrição / Estabelecimento</th>
-                    <th className="py-3 px-4 text-white">Categoria de Custo</th>
-                    <th className="py-3 px-4 font-mono text-white">Nº NF / Cupom</th>
-                    <th className="py-3 px-4 text-center text-white">Parcela</th>
-                    <th className="py-3 px-4 text-right text-white">Valor da Compra</th>
+                    <th onClick={() => toggleCardSort("dataCompra")} className="py-3 px-4 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors">
+                      Data Compra{renderSortIcon("dataCompra", cardSort.key, cardSort.dir)}
+                    </th>
+                    <th onClick={() => toggleCardSort("descricao")} className="py-3 px-4 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors">
+                      Descrição / Estabelecimento{renderSortIcon("descricao", cardSort.key, cardSort.dir)}
+                    </th>
+                    <th onClick={() => toggleCardSort("categoria")} className="py-3 px-4 text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors">
+                      Categoria de Custo{renderSortIcon("categoria", cardSort.key, cardSort.dir)}
+                    </th>
+                    <th onClick={() => toggleCardSort("numeroNf")} className="py-3 px-4 font-mono text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors">
+                      Nº NF / Cupom{renderSortIcon("numeroNf", cardSort.key, cardSort.dir)}
+                    </th>
+                    <th onClick={() => toggleCardSort("parcelaAtual")} className="py-3 px-4 text-center text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors">
+                      Parcela{renderSortIcon("parcelaAtual", cardSort.key, cardSort.dir)}
+                    </th>
+                    <th onClick={() => toggleCardSort("valor")} className="py-3 px-4 text-right text-white cursor-pointer select-none hover:bg-[#082e6e] transition-colors">
+                      Valor da Compra{renderSortIcon("valor", cardSort.key, cardSort.dir)}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {cardExpenses.length === 0 ? (
+                  {filteredCardExpenses.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-muted-foreground">
-                        Nenhuma compra lançada na fatura deste cartão no período.
+                        Nenhuma compra encontrada para os filtros selecionados.
                       </td>
                     </tr>
                   ) : (
-                    cardExpenses.map((exp) => (
+                    filteredCardExpenses.map((exp) => (
                       <tr key={exp.id} className="hover:bg-slate-50 transition-colors">
                         <td className="py-3 px-4 font-mono">
                           {new Date(exp.dataCompra).toLocaleDateString("pt-BR")}
@@ -1913,13 +2293,44 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               </table>
             </div>
           </div>
+            );
+          })()}
         </div>
       )}
 
       {/* ========================================================================= */}
       {/* ABA: CONTAS BANCÁRIAS & CONTROLE DE SALDO */}
       {/* ========================================================================= */}
-      {activeTab === "contas" && (
+      {activeTab === "contas" && (() => {
+        const filteredAccounts = bankAccounts
+          .filter((acc) => {
+            if (accountFilters.tipo !== "TODOS" && acc.tipo !== accountFilters.tipo) return false;
+            if (accountFilters.busca.trim()) {
+              const q = accountFilters.busca.trim().toLowerCase();
+              const hay = [acc.descricao, acc.banco, acc.agencia, acc.conta, acc.tipo]
+                .filter(Boolean)
+                .join(" ")
+                .toLowerCase();
+              if (!hay.includes(q)) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            switch (accountFilters.sortBy) {
+              case "descricao_desc":
+                return (b.descricao || "").localeCompare(a.descricao || "", "pt-BR");
+              case "banco_asc":
+                return (a.banco || "").localeCompare(b.banco || "", "pt-BR");
+              case "saldo_desc":
+                return (b.saldoCalculado ?? b.saldoInicial ?? 0) - (a.saldoCalculado ?? a.saldoInicial ?? 0);
+              case "saldo_asc":
+                return (a.saldoCalculado ?? a.saldoInicial ?? 0) - (b.saldoCalculado ?? b.saldoInicial ?? 0);
+              default:
+                return (a.descricao || "").localeCompare(b.descricao || "", "pt-BR");
+            }
+          });
+
+        return (
         <div className="space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-card border border-border p-6 rounded-2xl shadow-xs">
             <div>
@@ -1941,9 +2352,54 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
             </button>
           </div>
 
+          {/* Filtros e Ordenação de Contas Bancárias */}
+          <div className="bg-card border border-border rounded-2xl p-3 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-2.5 text-xs items-end">
+            <div className="sm:col-span-2">
+              <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Buscar (Conta / Banco / Agência)</label>
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  placeholder="Filtrar por nome, banco, agência ou número..."
+                  value={accountFilters.busca}
+                  onChange={(e) => setAccountFilters({ ...accountFilters, busca: e.target.value })}
+                  className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Tipo</label>
+              <select
+                value={accountFilters.tipo}
+                onChange={(e) => setAccountFilters({ ...accountFilters, tipo: e.target.value })}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+              >
+                <option value="TODOS">Todos os Tipos</option>
+                <option value="CORRENTE">Conta Corrente</option>
+                <option value="POUPANCA">Poupança</option>
+                <option value="INVESTIMENTO">Investimento</option>
+                <option value="CAIXA">Caixa Físico</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Ordenar por</label>
+              <select
+                value={accountFilters.sortBy}
+                onChange={(e) => setAccountFilters({ ...accountFilters, sortBy: e.target.value })}
+                className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+              >
+                <option value="descricao_asc">Nome (A-Z)</option>
+                <option value="descricao_desc">Nome (Z-A)</option>
+                <option value="banco_asc">Banco (A-Z)</option>
+                <option value="saldo_desc">Maior Saldo</option>
+                <option value="saldo_asc">Menor Saldo</option>
+              </select>
+            </div>
+          </div>
+
           {/* Cards de Contas Bancárias com Saldo Calculado */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {bankAccounts.map((account) => (
+            {filteredAccounts.map((account) => (
               <div
                 key={account.id}
                 className="bg-card border border-border p-6 rounded-2xl shadow-xs space-y-4 relative overflow-hidden"
@@ -2007,7 +2463,8 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
             ))}
           </div>
         </div>
-      )}
+        );
+      })()}
       {activeTab === "extrato" && (
         <div className="space-y-6">
           {/* Card de Importação dos 3 Arquivos */}
@@ -2171,6 +2628,76 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               </div>
             )}
 
+            {/* Filtros do Extrato & Conciliação */}
+            <div className="bg-card border border-border rounded-2xl p-3 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end">
+              <div className="lg:col-span-2">
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Buscar (Descrição / NF / Documento)</label>
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    placeholder="Filtrar descrição ou documento..."
+                    value={extratoFilters.busca}
+                    onChange={(e) => setExtratoFilters({ ...extratoFilters, busca: e.target.value })}
+                    className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Tipo</label>
+                <select
+                  value={extratoFilters.tipo}
+                  onChange={(e) => setExtratoFilters({ ...extratoFilters, tipo: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+                >
+                  <option value="TODOS">Todos</option>
+                  <option value="DEBIT">Débitos (Saídas)</option>
+                  <option value="CREDIT">Créditos (Entradas)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Conciliado</label>
+                <select
+                  value={extratoFilters.conciliado}
+                  onChange={(e) => setExtratoFilters({ ...extratoFilters, conciliado: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none cursor-pointer"
+                >
+                  <option value="TODOS">Todos</option>
+                  <option value="SIM">Sim</option>
+                  <option value="NAO">Não</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Inicial</label>
+                <input
+                  type="date"
+                  value={extratoFilters.dataInicio}
+                  onChange={(e) => setExtratoFilters({ ...extratoFilters, dataInicio: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+                />
+              </div>
+              <div className="flex items-end gap-1.5">
+                <div className="flex-1">
+                  <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Final</label>
+                  <input
+                    type="date"
+                    value={extratoFilters.dataFim}
+                    onChange={(e) => setExtratoFilters({ ...extratoFilters, dataFim: e.target.value })}
+                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+                  />
+                </div>
+                {(extratoFilters.busca || extratoFilters.tipo !== "TODOS" || extratoFilters.conciliado !== "TODOS" || extratoFilters.dataInicio || extratoFilters.dataFim) && (
+                  <button
+                    type="button"
+                    onClick={() => setExtratoFilters({ busca: "", tipo: "TODOS", conciliado: "TODOS", dataInicio: "", dataFim: "" })}
+                    className="px-2.5 py-1.5 rounded-xl border border-border bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Tabela Idêntica ao Print */}
             <div className="border border-[#002060] rounded-xl overflow-hidden shadow-sm">
               <div className="overflow-x-auto">
@@ -2197,11 +2724,21 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
 
                     {/* Linha 2: Cabeçalhos das Colunas */}
                     <tr className="bg-[#002060] text-white font-extrabold uppercase text-xs border-b border-slate-300">
-                      <th className="py-2.5 px-3 text-center border-r border-white/20">DATA</th>
-                      <th className="py-2.5 px-3 text-center border-r border-white/20">NF</th>
-                      <th className="py-2.5 px-4 text-left border-r border-white/20">DESCRIÇÃO</th>
-                      <th className="py-2.5 px-4 text-right border-r border-white/20">VALOR</th>
-                      <th className="py-2.5 px-4 text-right">SALDO</th>
+                      <th onClick={() => toggleExtratoSort("data")} className="py-2.5 px-3 text-center border-r border-white/20 cursor-pointer select-none hover:bg-[#0B3D91] transition-colors">
+                        DATA{renderSortIcon("data", extratoSort.key, extratoSort.dir)}
+                      </th>
+                      <th onClick={() => toggleExtratoSort("nf")} className="py-2.5 px-3 text-center border-r border-white/20 cursor-pointer select-none hover:bg-[#0B3D91] transition-colors">
+                        NF{renderSortIcon("nf", extratoSort.key, extratoSort.dir)}
+                      </th>
+                      <th onClick={() => toggleExtratoSort("descricao")} className="py-2.5 px-4 text-left border-r border-white/20 cursor-pointer select-none hover:bg-[#0B3D91] transition-colors">
+                        DESCRIÇÃO{renderSortIcon("descricao", extratoSort.key, extratoSort.dir)}
+                      </th>
+                      <th onClick={() => toggleExtratoSort("valor")} className="py-2.5 px-4 text-right border-r border-white/20 cursor-pointer select-none hover:bg-[#0B3D91] transition-colors">
+                        VALOR{renderSortIcon("valor", extratoSort.key, extratoSort.dir)}
+                      </th>
+                      <th onClick={() => toggleExtratoSort("saldo")} className="py-2.5 px-4 text-right cursor-pointer select-none hover:bg-[#0B3D91] transition-colors">
+                        SALDO{renderSortIcon("saldo", extratoSort.key, extratoSort.dir)}
+                      </th>
                     </tr>
                   </thead>
 
@@ -2232,7 +2769,44 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                         </td>
                       </tr>
                     ) : extratoStatement?.transacoes && extratoStatement.transacoes.length > 0 ? (
-                      extratoStatement.transacoes.map((t: any) => (
+                      [...extratoStatement.transacoes]
+                        .filter((t: any) => {
+                          if (extratoFilters.tipo === "DEBIT" && t.valor >= 0) return false;
+                          if (extratoFilters.tipo === "CREDIT" && t.valor < 0) return false;
+                          if (extratoFilters.conciliado === "SIM" && !t.conciliado) return false;
+                          if (extratoFilters.conciliado === "NAO" && t.conciliado) return false;
+                          if (!matchDateRange(t.data, extratoFilters.dataInicio, extratoFilters.dataFim)) return false;
+                          if (extratoFilters.busca.trim()) {
+                            const q = extratoFilters.busca.trim().toLowerCase();
+                            const hay = [t.descricao, t.receivable?.numeroNf, t.payable?.numeroDocumento, t.numeroDocumento]
+                              .filter(Boolean)
+                              .join(" ")
+                              .toLowerCase();
+                            if (!hay.includes(q)) return false;
+                          }
+                          return true;
+                        })
+                        .sort((a: any, b: any) => {
+                          const mult = extratoSort.dir === "asc" ? 1 : -1;
+                          switch (extratoSort.key) {
+                            case "data":
+                              return (new Date(a.data).getTime() - new Date(b.data).getTime()) * mult;
+                            case "nf": {
+                              const nfA = a.receivable?.numeroNf || a.payable?.numeroDocumento || a.numeroDocumento || "";
+                              const nfB = b.receivable?.numeroNf || b.payable?.numeroDocumento || b.numeroDocumento || "";
+                              return String(nfA).localeCompare(String(nfB), "pt-BR", { numeric: true }) * mult;
+                            }
+                            case "descricao":
+                              return (a.descricao || "").localeCompare(b.descricao || "", "pt-BR", { sensitivity: "base" }) * mult;
+                            case "valor":
+                              return ((a.valor || 0) - (b.valor || 0)) * mult;
+                            case "saldo":
+                              return ((a.saldo || 0) - (b.saldo || 0)) * mult;
+                            default:
+                              return 0;
+                          }
+                        })
+                        .map((t: any) => (
                         <tr key={t.id} className="hover:bg-slate-50:bg-slate-800/30">
                           <td className="py-2 px-3 text-center border-r border-slate-200">
                             {new Date(t.data).toLocaleDateString("pt-BR")}
