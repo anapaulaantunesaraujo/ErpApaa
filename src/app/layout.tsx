@@ -6,6 +6,8 @@ export const metadata: Metadata = {
   description: "Soluções em tecnologia para o seu negócio ir mais longe. Consultoria em sistemas e desenvolvimento sob medida.",
   icons: {
     icon: "/brand/apaa-symbol.png",
+    shortcut: "/brand/apaa-symbol.png",
+    apple: "/brand/apaa-symbol.png",
   },
 };
 
