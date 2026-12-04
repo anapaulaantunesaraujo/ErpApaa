@@ -106,6 +106,37 @@ export async function POST(request: Request) {
     }
     // REGRA 2: APAA é a Recebedora ou Emissora do documento -> Contas a Receber
     else if (companyCnpjClean && cleanRecebedor === companyCnpjClean) {
+      const baseFileName = path.basename(file.name);
+      const chave44 = baseFileName.match(/(\d{44})/)?.[1] || null;
+
+      // Verifica duplicidade antes de criar
+      const existingRec = await prisma.receivable.findFirst({
+        where: {
+          OR: [
+            ...(analysis.numeroDocumento
+              ? [
+                  {
+                    numeroNf: analysis.numeroDocumento,
+                    valorOriginal: { gte: analysis.valor - 0.05, lte: analysis.valor + 0.05 },
+                  },
+                ]
+              : []),
+            { anexos: { some: { nomeOriginal: { endsWith: baseFileName } } } },
+            ...(chave44 ? [{ anexos: { some: { nomeOriginal: { contains: chave44 } } } }] : []),
+          ],
+        },
+      });
+
+      if (existingRec) {
+        return NextResponse.json({
+          success: true,
+          duplicated: true,
+          analysis,
+          createdType: "JA_IMPORTADO",
+          createdItem: existingRec,
+        });
+      }
+
       const dataVenc = analysis.dataVencimento ? new Date(analysis.dataVencimento) : new Date(Date.now() + 10 * 86400000);
 
       const receivable = await prisma.receivable.create({
@@ -126,9 +157,10 @@ export async function POST(request: Request) {
       await prisma.attachment.create({
         data: {
           categoria: "DOCUMENTO",
-          nomeOriginal: file.name,
+          nomeOriginal: baseFileName,
           nomeArquivo: uniqueFileName,
           caminho: filePath,
+          conteudoBase64: buffer.toString("base64"),
           mimeType: file.type || "application/pdf",
           tamanho: file.size,
           competencia,
@@ -141,6 +173,40 @@ export async function POST(request: Request) {
     }
     // REGRA 3: APAA é a Pagadora (ou padrão se não for identificada como emissora) -> Contas a Pagar
     else {
+      const baseFileName = path.basename(file.name);
+      const chave44 = baseFileName.match(/(\d{44})/)?.[1] || null;
+
+      // Verifica duplicidade antes de criar (por número da NF + valor, linha digitável, chave 44 dígitos ou nome base do arquivo)
+      const existingPay = await prisma.payable.findFirst({
+        where: {
+          OR: [
+            ...(analysis.numeroDocumento
+              ? [
+                  {
+                    numeroDocumento: analysis.numeroDocumento,
+                    valorOriginal: { gte: analysis.valor - 0.05, lte: analysis.valor + 0.05 },
+                  },
+                ]
+              : []),
+            ...(analysis.linhaDigitavel && analysis.linhaDigitavel.length >= 20
+              ? [{ linhaDigitavel: analysis.linhaDigitavel }]
+              : []),
+            { anexos: { some: { nomeOriginal: { endsWith: baseFileName } } } },
+            ...(chave44 ? [{ anexos: { some: { nomeOriginal: { contains: chave44 } } } }] : []),
+          ],
+        },
+      });
+
+      if (existingPay) {
+        return NextResponse.json({
+          success: true,
+          duplicated: true,
+          analysis,
+          createdType: "JA_IMPORTADO",
+          createdItem: existingPay,
+        });
+      }
+
       const dataVenc = analysis.dataVencimento ? new Date(analysis.dataVencimento) : new Date(Date.now() + 5 * 86400000);
 
       const payable = await prisma.payable.create({
@@ -163,9 +229,10 @@ export async function POST(request: Request) {
       await prisma.attachment.create({
         data: {
           categoria: analysis.categoriaAnexo,
-          nomeOriginal: file.name,
+          nomeOriginal: baseFileName,
           nomeArquivo: uniqueFileName,
           caminho: filePath,
+          conteudoBase64: buffer.toString("base64"),
           mimeType: file.type || "application/pdf",
           tamanho: file.size,
           competencia,
