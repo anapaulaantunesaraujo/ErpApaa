@@ -2742,7 +2742,9 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               </div>
 
               <div>
-                <label className="block font-semibold text-muted-foreground mb-1">Data da Liquidação</label>
+                <label className="block font-semibold text-muted-foreground mb-1">
+                  {baixaModal.forma === "CARTAO_CREDITO" ? "Data da Compra no Cartão" : "Data da Liquidação"}
+                </label>
                 <input
                   type="date"
                   value={baixaModal.data}
@@ -2759,9 +2761,16 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   value={baixaModal.forma}
                   onChange={(e) => {
                     const forma = e.target.value;
+                    let suggestedDate = baixaModal.data;
+                    if (forma === "CARTAO_CREDITO" && baixaModal.item?.dataVencimento) {
+                      try {
+                        suggestedDate = new Date(baixaModal.item.dataVencimento).toISOString().slice(0, 10);
+                      } catch {}
+                    }
                     setBaixaModal({
                       ...baixaModal,
                       forma,
+                      data: suggestedDate,
                       cardId: baixaModal.cardId || (creditCards.length > 0 ? creditCards[0].id : ""),
                       totalParcelas: baixaModal.totalParcelas || 1,
                     });
