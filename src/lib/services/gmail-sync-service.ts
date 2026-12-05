@@ -1562,22 +1562,12 @@ export async function sincronizarEmailsMarcadorGmail(): Promise<EmailSyncResult>
       candidateFolders.push(inboxMb.path);
     }
 
-    if (!lidosFolderPath) {
-      for (const mb of mailboxes) {
-        const p = mb.path.toLowerCase();
-        const n = mb.name.toLowerCase();
-        if (p.includes("lidos") || n === "lidos") {
-          lidosFolderPath = mb.path;
-          break;
-        }
-      }
-    }
+    // Filtra estritamente para ler APENAS o marcador "Financeiro" (nunca INBOX nem Financeiro/Lidos)
+    candidateFolders = candidateFolders.filter(
+      (cp) => !cp.toLowerCase().includes("lidos") && cp.toUpperCase() !== "INBOX"
+    );
 
-    if (candidateFolders.length === 0) candidateFolders.push("INBOX");
-    // Inclui a pasta Lidos na varredura para garantir que nenhum anexo tenha se perdido
-    if (lidosFolderPath && !candidateFolders.includes(lidosFolderPath)) {
-      candidateFolders.push(lidosFolderPath);
-    }
+    if (candidateFolders.length === 0) candidateFolders.push("Financeiro");
     result.pastasVerificadas = candidateFolders;
 
     await addAuditLog(
