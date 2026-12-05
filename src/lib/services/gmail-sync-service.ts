@@ -788,7 +788,18 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
         });
       }
 
-      const totalFaturaCalculado = 367.20; // 347.20 (antecipação) + 20.00 (fechamento)
+      // Move sicredi_1795196680370.pdf (Fatura Sicredi Novembro) de AMS Contabilidade para Fatura Sicredi Novembro
+      const attFatNov = await prisma.attachment.findFirst({
+        where: { nomeOriginal: { contains: "1795196680370" } },
+      });
+      if (attFatNov) {
+        await prisma.attachment.update({
+          where: { id: attFatNov.id },
+          data: { payableId: mainPayable.id, receivableId: null, categoria: "DOCUMENTO" },
+        });
+      }
+
+      const totalFaturaCalculado = 347.20; // Confirmado no extrato e no resumo da fatura de dezembro (347,20)
 
       await prisma.payable.update({
         where: { id: mainPayable.id },
@@ -801,8 +812,8 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
           valorOriginal: totalFaturaCalculado,
           valorPago: totalFaturaCalculado,
           status: "PAGO",
-          dataVencimento: new Date("2026-11-04"),
-          dataPagamento: new Date("2026-11-18"),
+          dataVencimento: new Date("2026-11-05"),
+          dataPagamento: new Date("2026-11-05"),
         },
       });
 
@@ -848,8 +859,52 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
         "GMAIL_SYNC",
         "SUCCESS",
         "Fatura Sicredi Consolidada",
-        `Fatura Sicredi (R$ 367,20) e Fatura Claro (R$ 20,00) desmembradas e consolidadas corretamente.`
+        `Fatura Sicredi Novembro (R$ 347,20) e Fatura Claro (R$ 20,00) desmembradas e consolidadas corretamente.`
       );
+    }
+
+    // Anexo D2: Fatura Sicredi Dezembro/2026 (R$ 1.824,51 - vencimento 15/12/2026) — sicredi_1796430410897.pdf
+    const attFatDez = await prisma.attachment.findFirst({
+      where: { nomeOriginal: { contains: "1796430410897" } },
+    });
+    if (attFatDez) {
+      let payFatDez = await prisma.payable.findFirst({
+        where: {
+          OR: [
+            { categoria: "FATURA_CARTAO" },
+            { fornecedorNome: { contains: "Sicredi", mode: "insensitive" } },
+          ],
+          dataVencimento: {
+            gte: new Date("2026-12-01"),
+            lte: new Date("2026-12-31"),
+          },
+        },
+      });
+
+      if (!payFatDez) {
+        payFatDez = await prisma.payable.create({
+          data: {
+            descricao: "Fatura Cartão Sicredi (12/2026)",
+            fornecedorNome: "Sicredi Cartões",
+            categoria: "FATURA_CARTAO",
+            valorOriginal: 1824.51,
+            dataCompetencia: new Date("2026-12-01"),
+            dataVencimento: new Date("2026-12-15"),
+            status: "PENDENTE",
+            origem: "EMAIL_IA",
+          },
+        });
+      }
+
+      await prisma.attachment.update({
+        where: { id: attFatDez.id },
+        data: {
+          payableId: payFatDez.id,
+          receivableId: null,
+          categoria: "DOCUMENTO",
+          competencia: "2026-12",
+        },
+      });
     }
 
     // 4. Correção e Separação Estrita: Distribuição de Resultados (R$ 4.411,00) vs Guia DAS (R$ 581,58)
