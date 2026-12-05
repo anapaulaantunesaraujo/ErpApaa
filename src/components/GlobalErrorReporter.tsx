@@ -49,9 +49,28 @@ export default function GlobalErrorReporter() {
     window.addEventListener("error", handleWindowError);
     window.addEventListener("unhandledrejection", handleUnhandledRejection);
 
+    // Intercepta erros HTTP 500+ em chamadas /api/* para abrir chamado automático com os detalhes
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await originalFetch(...args);
+      try {
+        const reqUrl = typeof args[0] === "string" ? args[0] : (args[0] as Request)?.url || "";
+        if (response.status >= 500 && reqUrl.includes("/api/") && !reqUrl.includes("/api/chamados")) {
+          const clone = response.clone();
+          const bodyText = await clone.text().catch(() => "");
+          sendAutoTicket(
+            `[Erro API ${response.status}] ${reqUrl}`,
+            `Falha na requisição para ${reqUrl} (HTTP ${response.status}).\nResposta do servidor:\n${bodyText.slice(0, 1500)}`
+          );
+        }
+      } catch {}
+      return response;
+    };
+
     return () => {
       window.removeEventListener("error", handleWindowError);
       window.removeEventListener("unhandledrejection", handleUnhandledRejection);
+      window.fetch = originalFetch;
     };
   }, []);
 

@@ -62,11 +62,17 @@ export async function POST(request: Request) {
       itens,
     });
 
-    // 2. Coleta anexos do período
+    // 2. Coleta anexos do período (incluindo binário persistido no banco)
+    const toClosingEntry = (a: any): ClosingFileEntry => ({
+      name: a.nomeOriginal,
+      path: a.caminho,
+      ...(a.conteudoBase64 ? { buffer: Buffer.from(a.conteudoBase64, "base64") } : {}),
+    });
+
     const extratoFiles: ClosingFileEntry[] = [];
     if (statement && statement.anexos) {
       for (const a of statement.anexos) {
-        extratoFiles.push({ name: a.nomeOriginal, path: a.caminho });
+        extratoFiles.push(toClosingEntry(a));
       }
     }
 
@@ -75,7 +81,7 @@ export async function POST(request: Request) {
       where: { receivableId: { not: null }, categoria: "DOCUMENTO", competencia },
     });
     for (const a of receivablesAttachments) {
-      nfsEmitidasFiles.push({ name: a.nomeOriginal, path: a.caminho });
+      nfsEmitidasFiles.push(toClosingEntry(a));
     }
 
     const boletosNfsPagarFiles: ClosingFileEntry[] = [];
@@ -83,7 +89,7 @@ export async function POST(request: Request) {
       where: { payableId: { not: null }, categoria: { in: ["BOLETO", "DOCUMENTO"] }, competencia },
     });
     for (const a of payablesDocs) {
-      boletosNfsPagarFiles.push({ name: a.nomeOriginal, path: a.caminho });
+      boletosNfsPagarFiles.push(toClosingEntry(a));
     }
 
     const comprovantesFiles: ClosingFileEntry[] = [];
@@ -91,7 +97,7 @@ export async function POST(request: Request) {
       where: { categoria: "COMPROVANTE", competencia },
     });
     for (const a of comprovantes) {
-      comprovantesFiles.push({ name: a.nomeOriginal, path: a.caminho });
+      comprovantesFiles.push(toClosingEntry(a));
     }
 
     // 3. Empacota o arquivo ZIP
@@ -108,12 +114,17 @@ export async function POST(request: Request) {
     const mesStr = String(mesNum).padStart(2, "0");
     const zipFileName = `Fechamento_APAA_${anoNum}_${mesStr}.zip`;
 
-    // 4. Configuração do transporte SMTP
+    // 4. Configuração do transporte SMTP (converte automaticamente imap.gmail.com -> smtp.gmail.com:465)
     const settings = await prisma.companySettings.findFirst();
-    const smtpHost = process.env.SMTP_HOST || settings?.emailHost;
-    const smtpPort = Number(process.env.SMTP_PORT || settings?.emailPort || 587);
-    const smtpUser = process.env.SMTP_USER || settings?.emailUser;
-    const smtpPass = process.env.SMTP_PASS || settings?.emailPass;
+    let smtpHost = process.env.SMTP_HOST || settings?.emailHost || "smtp.gmail.com";
+    let smtpPort = Number(process.env.SMTP_PORT || settings?.emailPort || 465);
+    const smtpUser = process.env.SMTP_USER || process.env.GMAIL_USER || settings?.emailUser || "apaaerp@gmail.com";
+    const smtpPass = process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || settings?.emailPass;
+
+    if (smtpHost.toLowerCase().includes("imap.gmail.com") || (smtpHost.toLowerCase().includes("gmail") && smtpPort === 993)) {
+      smtpHost = "smtp.gmail.com";
+      smtpPort = 465;
+    }
 
     if (!smtpHost || !smtpUser) {
       return NextResponse.json({
@@ -158,10 +169,10 @@ export async function POST(request: Request) {
       success: true,
       message: `E-mail enviado com sucesso para ${destinatario} com o anexo ${zipFileName}.`,
     });
-  } catch (error) {
+  } catch (error: any) {
     console.error("Erro ao enviar e-mail de fechamento:", error);
     return NextResponse.json(
-      { error: "Erro ao enviar e-mail com o fechamento mensal." },
+      { error: `Erro ao enviar e-mail com o fechamento mensal: ${error?.message || "Falha SMTP"}` },
       { status: 500 }
     );
   }
