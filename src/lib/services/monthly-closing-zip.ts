@@ -121,26 +121,48 @@ export async function coletarArquivosFechamentoMensal(ano: number, mes: number) 
 
   // 1. Extrato Bancário (todos os anexos vinculados ao extrato do mês)
   const extratoFiles: ClosingFileEntry[] = [];
+  
+  // A) Anexos diretamente ligados ao BankStatement
   if (statement?.anexos && statement.anexos.length > 0) {
     for (const a of statement.anexos) {
       extratoFiles.push(await resolveAttachmentEntry(a));
     }
-  } else {
-    // Fallback: busca anexos de extrato salvos na competência mesmo sem BankStatement vinculado diretamente
-    const fallbackExtratos = await prisma.attachment.findMany({
-      where: {
-        OR: [
-          { bankStatementId: { not: null } },
-          { categoria: "DOCUMENTO", competencia },
-          { nomeOriginal: { contains: "OFX", mode: "insensitive" } },
-          { nomeOriginal: { contains: "Extrato", mode: "insensitive" } },
-        ],
-        AND: [
-          { competencia },
-        ],
-      },
-    });
-    for (const a of fallbackExtratos) {
+  }
+
+  // B) Anexos que possuem bankStatementId ou que são de extratos da competência
+  const additionalExtratos = await prisma.attachment.findMany({
+    where: {
+      OR: [
+        { bankStatementId: statement?.id || "N/A" },
+        { competencia },
+        { nomeOriginal: { contains: "OFX", mode: "insensitive" } },
+        { nomeOriginal: { contains: "txt", mode: "insensitive" } },
+        { nomeOriginal: { contains: "pdf", mode: "insensitive" } },
+        { nomeOriginal: { contains: "extrato", mode: "insensitive" } },
+        { nomeOriginal: { contains: "sicredi", mode: "insensitive" } },
+      ],
+      AND: [
+        {
+          OR: [
+            { bankStatementId: { not: null } },
+            { competencia },
+            { nomeOriginal: { contains: "OFX", mode: "insensitive" } },
+            { nomeOriginal: { contains: "extrato", mode: "insensitive" } },
+            { nomeOriginal: { contains: "sicredi", mode: "insensitive" } },
+          ],
+        },
+        {
+          payableId: null,
+          receivableId: null,
+        },
+      ],
+    },
+  });
+
+  const seenExtratoIds = new Set(statement?.anexos?.map((a) => a.id) || []);
+  for (const a of additionalExtratos) {
+    if (!seenExtratoIds.has(a.id)) {
+      seenExtratoIds.add(a.id);
       extratoFiles.push(await resolveAttachmentEntry(a));
     }
   }
