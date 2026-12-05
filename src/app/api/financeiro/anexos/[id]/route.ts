@@ -41,6 +41,27 @@ export async function GET(
       fileBuffer = Buffer.from(attachment.conteudoBase64, "base64");
     }
 
+    // 1.5. Fallback inteligente: busca outro registro do mesmo arquivo (sem prefixo de pasta) que já possua conteudoBase64
+    if (!fileBuffer && attachment.nomeOriginal) {
+      const baseName = path.basename(attachment.nomeOriginal);
+      const sibling = await prisma.attachment.findFirst({
+        where: {
+          nomeOriginal: { endsWith: baseName },
+          conteudoBase64: { not: null },
+        },
+        select: { conteudoBase64: true },
+      });
+      if (sibling?.conteudoBase64) {
+        fileBuffer = Buffer.from(sibling.conteudoBase64, "base64");
+        await prisma.attachment
+          .update({
+            where: { id: attachment.id },
+            data: { conteudoBase64: sibling.conteudoBase64 },
+          })
+          .catch(() => {});
+      }
+    }
+
     // 2. Prioridade B: Arquivo no disco local do container
     if (!fileBuffer) {
       const possiblePaths = [

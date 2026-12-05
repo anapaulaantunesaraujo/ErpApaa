@@ -66,9 +66,10 @@ export async function POST(request: Request) {
       const attachment = await prisma.attachment.create({
         data: {
           categoria: "COMPROVANTE",
-          nomeOriginal: file.name,
+          nomeOriginal: path.basename(file.name),
           nomeArquivo: uniqueFileName,
           caminho: filePath,
+          conteudoBase64: buffer.toString("base64"),
           mimeType: file.type || "application/pdf",
           tamanho: file.size,
           competencia,
