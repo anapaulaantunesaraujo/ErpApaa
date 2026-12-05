@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { generateReconciliationExcelBuffer, ReconciliationRow } from "@/lib/services/reconciliation-excel";
 import { generateMonthlyClosingZip, coletarArquivosFechamentoMensal } from "@/lib/services/monthly-closing-zip";
+import { addAuditLog } from "@/lib/services/audit-logger";
 import nodemailer from "nodemailer";
 
 export async function POST(request: Request) {
@@ -120,12 +121,35 @@ export async function POST(request: Request) {
       ],
     });
 
+    await addAuditLog(
+      "FECHAMENTO_EMAIL",
+      "SUCCESS",
+      `Envio de Fechamento por E-mail (${mesStr}/${anoNum})`,
+      `E-mail de fechamento enviado com sucesso para ${destinatario} com o anexo ${zipFileName}. Pacote ZIP gerado com ${extratoFiles.length} arquivo(s) na pasta Extrato.`,
+      {
+        destinatario,
+        remetente: remetenteEmail,
+        zipFileName,
+        extratoArquivos: extratoFiles.map((f) => f.name),
+        nfsEmitidasCount: nfsEmitidasFiles.length,
+        boletosCount: boletosNfsPagarFiles.length,
+        comprovantesCount: comprovantesFiles.length,
+      }
+    );
+
     return NextResponse.json({
       success: true,
       message: `E-mail enviado com sucesso para ${destinatario} com o anexo ${zipFileName}.`,
     });
   } catch (error: any) {
     console.error("Erro ao enviar e-mail de fechamento:", error);
+    await addAuditLog(
+      "FECHAMENTO_EMAIL",
+      "ERROR",
+      `Falha no Envio de E-mail de Fechamento`,
+      error?.message || "Erro SMTP ao enviar e-mail com o fechamento mensal.",
+      error?.stack
+    );
     return NextResponse.json(
       { error: `Erro ao enviar e-mail com o fechamento mensal: ${error?.message || "Falha SMTP"}` },
       { status: 500 }

@@ -202,6 +202,9 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
   const [logsPromptMarkdown, setLogsPromptMarkdown] = useState<string>("");
   const [loadingLogs, setLoadingLogs] = useState<boolean>(false);
   const [logsFilter, setLogsFilter] = useState<string>("TODOS");
+  const [logsTipoFilter, setLogsTipoFilter] = useState<string>("TODOS");
+  const [logsDateFilter, setLogsDateFilter] = useState<string>("");
+  const [logsSearch, setLogsSearch] = useState<string>("");
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
 
   const fetchLogs = async () => {
@@ -3991,38 +3994,105 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
             </div>
           </div>
 
-          {/* Filtros de Logs */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
-            {["TODOS", "ERROR", "WARN", "SUCCESS", "INFO"].map((flt) => {
-              const count = flt === "TODOS" ? logsData.length : logsData.filter((l) => l.nivel === flt).length;
-              const isSelected = logsFilter === flt;
-              return (
-                <button
-                  key={flt}
-                  onClick={() => setLogsFilter(flt)}
-                  className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
-                    isSelected
-                      ? "bg-[#0B3D91] text-white shadow-xs"
-                      : "bg-card border border-border text-muted-foreground hover:text-foreground"
-                  }`}
+          {/* Filtros de Logs Avançados */}
+          <div className="bg-card border border-border p-4 rounded-2xl shadow-xs space-y-3">
+            {/* Filtros de Nível */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1 text-xs">
+              <span className="text-xs font-bold text-muted-foreground uppercase mr-1 shrink-0">Nível:</span>
+              {["TODOS", "ERROR", "WARN", "SUCCESS", "INFO"].map((flt) => {
+                const count = flt === "TODOS" ? logsData.length : logsData.filter((l) => l.nivel === flt).length;
+                const isSelected = logsFilter === flt;
+                return (
+                  <button
+                    key={flt}
+                    onClick={() => setLogsFilter(flt)}
+                    className={`px-3 py-1 rounded-xl font-bold flex items-center gap-1.5 transition-all cursor-pointer ${
+                      isSelected
+                        ? "bg-[#0B3D91] text-white shadow-xs"
+                        : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                    }`}
+                  >
+                    <span>
+                      {flt === "TODOS"
+                        ? "Todos"
+                        : flt === "ERROR"
+                        ? "Erros ❌"
+                        : flt === "WARN"
+                        ? "Alertas ⚠️"
+                        : flt === "SUCCESS"
+                        ? "Sucesso ✅"
+                        : "Info ℹ️"}
+                    </span>
+                    <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${isSelected ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"}`}>
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Filtros por Tipo de Operação, Data e Busca por Palavra-chave */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-border text-xs">
+              <div>
+                <label className="block text-[11px] font-bold text-muted-foreground uppercase mb-1">
+                  Tipo de Operação
+                </label>
+                <select
+                  value={logsTipoFilter}
+                  onChange={(e) => setLogsTipoFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs font-semibold focus:ring-2 focus:ring-[#00A6FF] outline-none"
                 >
-                  <span>
-                    {flt === "TODOS"
-                      ? "Todos"
-                      : flt === "ERROR"
-                      ? "Erros ❌"
-                      : flt === "WARN"
-                      ? "Alertas ⚠️"
-                      : flt === "SUCCESS"
-                      ? "Sucesso ✅"
-                      : "Informações ℹ️"}
-                  </span>
-                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"}`}>
-                    {count}
-                  </span>
-                </button>
-              );
-            })}
+                  <option value="TODOS">Todos os Tipos</option>
+                  <option value="GMAIL_SYNC">📩 Importação Gmail</option>
+                  <option value="FECHAMENTO_EXPORT">📦 Exportação ZIP Fechamento</option>
+                  <option value="FECHAMENTO_EMAIL">✉️ Envio Fechamento E-mail</option>
+                  <option value="ANEXO_DOWNLOAD">📥 Download Anexos</option>
+                  <option value="IA_EXTRACAO">🤖 IA & Processamento</option>
+                  <option value="SISTEMA">⚙️ Sistema & Outros</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-muted-foreground uppercase mb-1">
+                  Filtrar por Data
+                </label>
+                <input
+                  type="date"
+                  value={logsDateFilter}
+                  onChange={(e) => setLogsDateFilter(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-muted-foreground uppercase mb-1">
+                  Buscar no Título ou Conteúdo
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    placeholder="Ex: extrato, zip, erro, email..."
+                    value={logsSearch}
+                    onChange={(e) => setLogsSearch(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                  />
+                  {(logsSearch || logsDateFilter || logsTipoFilter !== "TODOS" || logsFilter !== "TODOS") && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLogsFilter("TODOS");
+                        setLogsTipoFilter("TODOS");
+                        setLogsDateFilter("");
+                        setLogsSearch("");
+                      }}
+                      className="absolute right-2 top-2 text-[10px] text-red-600 font-bold hover:underline"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Lista de Logs */}
@@ -4036,66 +4106,92 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               <div className="p-8 text-center text-muted-foreground space-y-2">
                 <Terminal className="w-8 h-8 mx-auto text-slate-400" />
                 <p className="text-xs font-semibold">Nenhum log registrado ainda.</p>
-                <p className="text-[11px] text-slate-400">
-                  Clique em &quot;Verificar e Importar E-mails Agora&quot; na aba Financeiro para que o sistema registre cada ação e diagnóstico aqui.
-                </p>
               </div>
-            ) : (
-              logsData
-                .filter((l) => logsFilter === "TODOS" || l.nivel === logsFilter)
-                .map((log) => {
-                  const nivelColors =
-                    log.nivel === "ERROR"
-                      ? "border-l-red-500 bg-red-50/20"
-                      : log.nivel === "WARN"
-                      ? "border-l-amber-500 bg-amber-50/20"
-                      : log.nivel === "SUCCESS"
-                      ? "border-l-emerald-500 bg-emerald-50/20"
-                      : "border-l-blue-500 bg-blue-50/20";
+            ) : (() => {
+              const filteredLogs = logsData.filter((log) => {
+                if (logsFilter !== "TODOS" && log.nivel !== logsFilter) return false;
+                if (logsTipoFilter !== "TODOS" && log.tipo !== logsTipoFilter) return false;
+                if (logsDateFilter) {
+                  const logDateStr = new Date(log.createdAt).toISOString().slice(0, 10);
+                  if (logDateStr !== logsDateFilter) return false;
+                }
+                if (logsSearch.trim()) {
+                  const query = logsSearch.toLowerCase();
+                  const matchTitle = (log.titulo || "").toLowerCase().includes(query);
+                  const matchMsg = (log.mensagem || "").toLowerCase().includes(query);
+                  const matchDetails = (log.detalhes || "").toLowerCase().includes(query);
+                  if (!matchTitle && !matchMsg && !matchDetails) return false;
+                }
+                return true;
+              });
 
-                  const badgeColors =
-                    log.nivel === "ERROR"
-                      ? "bg-red-100 text-red-800"
-                      : log.nivel === "WARN"
-                      ? "bg-amber-100 text-amber-800"
-                      : log.nivel === "SUCCESS"
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-blue-100 text-blue-800";
+              if (filteredLogs.length === 0) {
+                return (
+                  <div className="p-8 text-center text-muted-foreground space-y-2">
+                    <Terminal className="w-8 h-8 mx-auto text-slate-400" />
+                    <p className="text-xs font-semibold">Nenhum log encontrado para os filtros selecionados.</p>
+                  </div>
+                );
+              }
 
-                  return (
-                    <div key={log.id} className={`p-4 border-l-4 text-xs space-y-1.5 transition-colors ${nivelColors}`}>
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2">
-                          <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${badgeColors}`}>
-                            {log.tipo}
-                          </span>
-                          <strong className="text-foreground text-sm font-semibold">{log.titulo}</strong>
-                        </div>
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {new Date(log.createdAt).toLocaleTimeString("pt-BR", {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                            second: "2-digit",
-                          })}
+              return filteredLogs.map((log) => {
+                const nivelColors =
+                  log.nivel === "ERROR"
+                    ? "border-l-red-500 bg-red-50/20"
+                    : log.nivel === "WARN"
+                    ? "border-l-amber-500 bg-amber-50/20"
+                    : log.nivel === "SUCCESS"
+                    ? "border-l-emerald-500 bg-emerald-50/20"
+                    : "border-l-blue-500 bg-blue-50/20";
+
+                const badgeColors =
+                  log.tipo === "FECHAMENTO_EXPORT" || log.tipo === "FECHAMENTO_EMAIL"
+                    ? "bg-purple-100 text-purple-900 border border-purple-200"
+                    : log.nivel === "ERROR"
+                    ? "bg-red-100 text-red-800"
+                    : log.nivel === "WARN"
+                    ? "bg-amber-100 text-amber-800"
+                    : log.nivel === "SUCCESS"
+                    ? "bg-emerald-100 text-emerald-800"
+                    : "bg-blue-100 text-blue-800";
+
+                const isFechamento = log.tipo === "FECHAMENTO_EXPORT" || log.tipo === "FECHAMENTO_EMAIL";
+
+                return (
+                  <div key={log.id} className={`p-4 border-l-4 text-xs space-y-1.5 transition-colors ${nivelColors}`}>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-2">
+                        <span className={`px-2 py-0.5 rounded-md font-bold text-[10px] ${badgeColors}`}>
+                          {isFechamento ? (log.tipo === "FECHAMENTO_EXPORT" ? "📦 Fechamento ZIP" : "✉️ Fechamento E-mail") : log.tipo}
                         </span>
+                        <strong className="text-foreground text-sm font-semibold">{log.titulo}</strong>
                       </div>
-
-                      <p className="text-muted-foreground leading-relaxed">{log.mensagem}</p>
-
-                      {log.detalhes && (
-                        <details className="mt-2 group">
-                          <summary className="cursor-pointer font-bold text-[11px] text-[#00A6FF] hover:underline select-none">
-                            Ver Detalhes Técnicos &amp; JSON
-                          </summary>
-                          <pre className="mt-1.5 p-3 rounded-xl bg-slate-900 text-slate-100 font-mono text-[10.5px] overflow-x-auto whitespace-pre-wrap max-h-64">
-                            {log.detalhes}
-                          </pre>
-                        </details>
-                      )}
+                      <span className="font-mono text-[10px] text-muted-foreground">
+                        {new Date(log.createdAt).toLocaleDateString("pt-BR")} às{" "}
+                        {new Date(log.createdAt).toLocaleTimeString("pt-BR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          second: "2-digit",
+                        })}
+                      </span>
                     </div>
-                  );
-                })
-            )}
+
+                    <p className="text-muted-foreground leading-relaxed">{log.mensagem}</p>
+
+                    {log.detalhes && (
+                      <details className="mt-2 group">
+                        <summary className="cursor-pointer font-bold text-[11px] text-[#00A6FF] hover:underline select-none">
+                          Ver Detalhes do Registro
+                        </summary>
+                        <pre className="mt-2 p-3 rounded-xl bg-slate-900 text-slate-100 text-[10px] font-mono overflow-x-auto whitespace-pre-wrap">
+                          {log.detalhes}
+                        </pre>
+                      </details>
+                    )}
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       )}

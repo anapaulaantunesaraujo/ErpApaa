@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 
 export interface AuditLogEntry {
   id: string;
-  tipo: "GMAIL_SYNC" | "ANEXO_DOWNLOAD" | "IA_EXTRACAO" | "SISTEMA";
+  tipo: "GMAIL_SYNC" | "ANEXO_DOWNLOAD" | "IA_EXTRACAO" | "FECHAMENTO_EXPORT" | "FECHAMENTO_EMAIL" | "SISTEMA" | string;
   nivel: "INFO" | "WARN" | "ERROR" | "SUCCESS";
   titulo: string;
   mensagem: string;
@@ -33,7 +33,7 @@ export async function ensureAuditLogTable(): Promise<void> {
 }
 
 export async function addAuditLog(
-  tipo: "GMAIL_SYNC" | "ANEXO_DOWNLOAD" | "IA_EXTRACAO" | "SISTEMA",
+  tipo: "GMAIL_SYNC" | "ANEXO_DOWNLOAD" | "IA_EXTRACAO" | "FECHAMENTO_EXPORT" | "FECHAMENTO_EMAIL" | "SISTEMA" | string,
   nivel: "INFO" | "WARN" | "ERROR" | "SUCCESS",
   titulo: string,
   mensagem: string,
