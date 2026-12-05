@@ -1,6 +1,8 @@
 import { PassThrough } from "stream";
 import fs from "fs";
-const archiver = require("archiver");
+import * as archiverModule from "archiver";
+
+const archiver: any = (archiverModule as any)?.default || archiverModule;
 
 export interface ClosingFileEntry {
   name: string;
