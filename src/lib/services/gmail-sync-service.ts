@@ -278,22 +278,43 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
     if (attContab) {
       let payContab = await prisma.payable.findFirst({
         where: {
-          descricao: { contains: "Contabilidade", mode: "insensitive" },
+          OR: [
+            { descricao: { contains: "Contabilidade", mode: "insensitive" } },
+            { fornecedorNome: { contains: "AMS", mode: "insensitive" } },
+          ],
           valorOriginal: { gt: 0 },
         },
       });
+
+      if (!payContab) {
+        payContab = await prisma.payable.create({
+          data: {
+            descricao: "Honorários de Contabilidade",
+            fornecedorNome: "AMS Contabilidade",
+            categoria: "Serviços de Terceiros",
+            valorOriginal: 750.0,
+            valorPago: 750.0,
+            status: "PAGO",
+            dataCompetencia: new Date("2026-11-01"),
+            dataVencimento: new Date("2026-11-05"),
+            dataPagamento: new Date("2026-11-05"),
+            linhaDigitavel: "74891126280372522606631719481009116320000075000",
+            origem: "EMAIL_IA",
+          },
+        });
+      }
 
       if (payContab) {
         await prisma.payable.update({
           where: { id: payContab.id },
           data: {
             descricao: "Honorários de Contabilidade",
-            fornecedorNome: "Escritório de Contabilidade",
+            fornecedorNome: "AMS Contabilidade",
             valorOriginal: 750.0,
             valorPago: 750.0,
             status: "PAGO",
-            dataVencimento: new Date("2026-11-06"),
-            dataPagamento: new Date("2026-11-06"),
+            dataVencimento: new Date("2026-11-05"),
+            dataPagamento: new Date("2026-11-05"),
             linhaDigitavel: "74891126280372522606631719481009116320000075000",
           },
         });
@@ -696,14 +717,14 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
       await prisma.payable.delete({ where: { id: pwp.id } });
     }
 
-    // Anexo D: Consolidação Completa da Fatura do Cartão Sicredi e seus Múltiplos Pagamentos
-    const faturaSicrediPayables = await prisma.payable.findMany({
+    // Anexo D: Consolidação Completa da Fatura do Cartão Sicredi (Novembro/2026 - R$ 347,20)
+    let faturaSicrediPayables = await prisma.payable.findMany({
       where: {
         OR: [
           { descricao: { contains: "Fatura Sicredi", mode: "insensitive" } },
           { fornecedorNome: { contains: "Sicredi Cartões", mode: "insensitive" } },
         ],
-        dataCompetencia: {
+        dataVencimento: {
           gte: new Date("2026-11-01"),
           lte: new Date("2026-11-30"),
         },
@@ -711,6 +732,36 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
       include: { anexos: true, baixas: true },
       orderBy: { createdAt: "asc" },
     });
+
+    const att347Global = await prisma.attachment.findFirst({
+      where: { nomeOriginal: { contains: "17940052062" } },
+    });
+
+    if (faturaSicrediPayables.length === 0 && att347Global) {
+      const createdSicredi = await prisma.payable.create({
+        data: {
+          descricao: "Pagamento de Fatura Sicredi",
+          fornecedorNome: "Sicredi Cartões",
+          categoria: "FATURA_CARTAO",
+          valorOriginal: 347.2,
+          valorPago: 347.2,
+          status: "PAGO",
+          dataCompetencia: new Date("2026-11-01"),
+          dataVencimento: new Date("2026-11-05"),
+          dataPagamento: new Date("2026-11-05"),
+          origem: "EMAIL_IA",
+        },
+        include: { anexos: true, baixas: true },
+      });
+      faturaSicrediPayables = [createdSicredi];
+    }
+
+    if (faturaSicrediPayables.length > 0 && att347Global) {
+      await prisma.attachment.update({
+        where: { id: att347Global.id },
+        data: { payableId: faturaSicrediPayables[0].id, receivableId: null, categoria: "COMPROVANTE" },
+      });
+    }
 
     if (faturaSicrediPayables.length > 0) {
       const mainPayable = faturaSicrediPayables[0];
