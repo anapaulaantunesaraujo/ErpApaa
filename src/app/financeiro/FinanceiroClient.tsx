@@ -80,7 +80,7 @@ function parseCurrencyInput(formatted: string | number | null | undefined): numb
 }
 
 export default function FinanceiroClient({ user }: FinanceiroClientProps) {
-  const [activeTab, setActiveTab] = useState<"pagar" | "receber" | "baixas" | "cartao" | "contas" | "extrato" | "fechamento" | "ia" | "logs">("pagar");
+  const [activeTab, setActiveTab] = useState<"pagar" | "receber" | "baixas" | "cartao" | "contas" | "extrato" | "ia" | "logs">("pagar");
 
   // Estados para Aba de Baixas & Liquidações
   const [baixasList, setBaixasList] = useState<any[]>([]);
@@ -1457,8 +1457,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
           { id: "baixas", label: "Baixas & Liquidações", icon: CheckCircle2 },
           { id: "cartao", label: "Cartão de Crédito & Faturas", icon: CreditCardIcon },
           { id: "contas", label: "Contas Bancárias & Saldos", icon: Landmark },
-          { id: "extrato", label: "Extrato & Conciliação Sicredi", icon: FileSpreadsheet },
-          { id: "fechamento", label: "Fechamento Mensal & Envio", icon: FolderArchive },
+          { id: "extrato", label: "Extrato, Conciliação & Fechamento", icon: FileSpreadsheet },
           { id: "ia", label: "Automação com IA & Gmail", icon: Bot },
           { id: "logs", label: "Logs & Diagnóstico", icon: Terminal },
         ].map((tab) => {
@@ -3520,122 +3519,169 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 </table>
               </div>
             </div>
-          </div>
-        </div>
-      )}
 
-      {/* ========================================================================= */}
-      {/* ABA 4: FECHAMENTO MENSAL & ENVIO */}
-      {/* ========================================================================= */}
-      {activeTab === "fechamento" && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Estrutura do Pacote ZIP */}
-          <div className="bg-card border border-border p-6 rounded-2xl shadow-xs space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-foreground">
-                Pacote de Fechamento Compactado (.ZIP)
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Competência: {String(selectedMes).padStart(2, "0")}/{selectedAno}
-              </p>
-            </div>
+            {/* SEÇÃO INTEGRADA: FECHAMENTO MENSAL E ENVIO DE E-MAIL */}
+            {(() => {
+              const trans = extratoStatement?.transacoes || [];
+              const temTransacoes = trans.length > 0;
+              const pendentes = trans.filter((t: any) => !t.conciliado || (!t.payableId && !t.receivableId));
+              const todasConciliadas = temTransacoes && pendentes.length === 0;
 
-            <div className="p-4 rounded-xl bg-slate-50 border border-border text-xs space-y-2 font-mono">
-              <p className="font-bold text-[#0B3D91] flex items-center gap-1.5 font-sans">
-                <FolderArchive className="w-4 h-4" />
-                <span>Fechamento_APAA_{selectedAno}_{String(selectedMes).padStart(2, "0")}.zip</span>
-              </p>
-              <div className="pl-4 space-y-1 text-slate-600">
-                <p>📄 Conciliacao_Bancaria_{selectedAno}_{String(selectedMes).padStart(2, "0")}.xlsx</p>
-                <p>📁 Extrato/ (Arquivos .ofx, .txt, .pdf do Sicredi)</p>
-                <p>📁 NFs emitidas/ (Notas Fiscais de receitas a receber)</p>
-                <p>📁 Boletos e NFs a pagar/ (Boletos e notas de despesas)</p>
-                <p>📁 Comprovantes/ (Comprovantes de liquidação bancária)</p>
-              </div>
-            </div>
+              return (
+                <div className="pt-6 border-t border-border space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                        <FolderArchive className="w-5 h-5 text-[#0B3D91]" />
+                        <span>Fechamento Mensal e Envio Contábil</span>
+                      </h3>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        O fechamento compactado (.ZIP) vincula exatamente os dados, extrato e lançamentos conciliados da competência {String(selectedMes).padStart(2, "0")}/{selectedAno}.
+                      </p>
+                    </div>
 
-            <div className="pt-2">
-              <a
-                href={`/api/financeiro/fechamento/zip?mes=${selectedMes}&ano=${selectedAno}`}
-                download
-                className="w-full py-3 rounded-xl bg-[#0B3D91] hover:bg-[#082e6e] text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>Baixar Arquivo .ZIP do Período</span>
-              </a>
-            </div>
-          </div>
+                    {!todasConciliadas && (
+                      <div className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-semibold flex items-center gap-1.5">
+                        <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>
+                          {!temTransacoes
+                            ? "Importe um extrato bancário para liberar o fechamento."
+                            : `${pendentes.length} linha(s) pendente(s) de conciliação.`}
+                        </span>
+                      </div>
+                    )}
+                  </div>
 
-          {/* Formulário de Envio de E-mail */}
-          <div className="bg-card border border-border p-6 rounded-2xl shadow-xs space-y-4">
-            <div>
-              <h2 className="text-base font-bold text-foreground">
-                Enviar Fechamento por E-mail
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Remetente: <strong>{user.email}</strong> ({user.name})
-              </p>
-            </div>
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {/* Estrutura do Pacote ZIP */}
+                    <div className="bg-card border border-border p-6 rounded-2xl shadow-xs space-y-4">
+                      <div>
+                        <h4 className="text-sm font-bold text-foreground">
+                          Pacote de Fechamento Compactado (.ZIP)
+                        </h4>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Competência: {String(selectedMes).padStart(2, "0")}/{selectedAno}
+                        </p>
+                      </div>
 
-            <form onSubmit={handleSendClosingEmail} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">
-                  E-mail do Destinatário (ex: Contabilidade)
-                </label>
-                <input
-                  type="email"
-                  required
-                  placeholder="contabilidade@escritorio.com.br"
-                  value={emailDestinatario}
-                  onChange={(e) => setEmailDestinatario(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs focus:ring-2 focus:ring-[#00A6FF] outline-none"
-                />
-              </div>
+                      <div className="p-4 rounded-xl bg-slate-50 border border-border text-xs space-y-2 font-mono">
+                        <p className="font-bold text-[#0B3D91] flex items-center gap-1.5 font-sans">
+                          <FolderArchive className="w-4 h-4" />
+                          <span>Fechamento_APAA_{selectedAno}_{String(selectedMes).padStart(2, "0")}.zip</span>
+                        </p>
+                        <div className="pl-4 space-y-1 text-slate-600">
+                          <p>📄 Conciliacao_Bancaria_{selectedAno}_{String(selectedMes).padStart(2, "0")}.xlsx</p>
+                          <p>📁 Extrato/ (Arquivos .ofx, .txt, .pdf vinculados a esta tela)</p>
+                          <p>📁 NFs emitidas/ (Notas Fiscais conciliadas do período)</p>
+                          <p>📁 Boletos e NFs a pagar/ (Boletos e notas conciliadas do período)</p>
+                          <p>📁 Comprovantes/ (Comprovantes vinculados às transações conciliadas)</p>
+                        </div>
+                      </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">
-                  Assunto
-                </label>
-                <input
-                  type="text"
-                  placeholder={`Fechamento Financeiro APAA - ${String(selectedMes).padStart(2, "0")}/${selectedAno}`}
-                  value={emailAssunto}
-                  onChange={(e) => setEmailAssunto(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs focus:ring-2 focus:ring-[#00A6FF] outline-none"
-                />
-              </div>
+                      <div className="pt-2">
+                        {todasConciliadas ? (
+                          <a
+                            href={`/api/financeiro/fechamento/zip?mes=${selectedMes}&ano=${selectedAno}`}
+                            download
+                            className="w-full py-3 rounded-xl bg-[#0B3D91] hover:bg-[#082e6e] text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                          >
+                            <Download className="w-4 h-4" />
+                            <span>Baixar Arquivo .ZIP do Período</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled
+                            className="w-full py-3 rounded-xl bg-slate-200 text-slate-400 font-semibold text-xs flex items-center justify-center gap-2 cursor-not-allowed"
+                            title="Concilie todas as linhas do extrato para habilitar o download"
+                          >
+                            <Download className="w-4 h-4" />
+                            <span>Baixar Arquivo .ZIP (Bloqueado)</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">
-                  Mensagem Adicional
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Olá, segue em anexo o fechamento bancário e contábil deste mês."
-                  value={emailMensagem}
-                  onChange={(e) => setEmailMensagem(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-border bg-background text-xs focus:ring-2 focus:ring-[#00A6FF] outline-none"
-                />
-              </div>
+                    {/* Formulário de Envio de E-mail */}
+                    <div className="bg-card border border-border p-6 rounded-2xl shadow-xs space-y-4">
+                      <div>
+                        <h4 className="text-sm font-bold text-foreground">
+                          Enviar Fechamento por E-mail
+                        </h4>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          Remetente: <strong>{user.email}</strong> ({user.name})
+                        </p>
+                      </div>
 
-              <button
-                type="submit"
-                disabled={enviandoEmail}
-                className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50"
-              >
-                {enviandoEmail ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Empacotando e enviando e-mail...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>Enviar E-mail com Pacote .ZIP Anexado</span>
-                  </>
-                )}
-              </button>
-            </form>
+                      <form onSubmit={handleSendClosingEmail} className="space-y-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">
+                            E-mail do Destinatário (ex: Contabilidade)
+                          </label>
+                          <input
+                            type="email"
+                            required
+                            placeholder="contabilidade@escritorio.com.br"
+                            value={emailDestinatario}
+                            onChange={(e) => setEmailDestinatario(e.target.value)}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">
+                            Assunto
+                          </label>
+                          <input
+                            type="text"
+                            placeholder={`Fechamento Financeiro APAA - ${String(selectedMes).padStart(2, "0")}/${selectedAno}`}
+                            value={emailAssunto}
+                            onChange={(e) => setEmailAssunto(e.target.value)}
+                            className="w-full px-3.5 py-2.5 rounded-xl border border-border bg-background text-xs focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-muted-foreground uppercase mb-1">
+                            Mensagem Adicional
+                          </label>
+                          <textarea
+                            rows={3}
+                            placeholder="Olá, segue em anexo o fechamento bancário e contábil deste mês."
+                            value={emailMensagem}
+                            onChange={(e) => setEmailMensagem(e.target.value)}
+                            className="w-full px-3.5 py-2 rounded-xl border border-border bg-background text-xs focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                          />
+                        </div>
+
+                        <button
+                          type="submit"
+                          disabled={!todasConciliadas || enviandoEmail}
+                          className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                          title={
+                            !todasConciliadas
+                              ? "Todas as linhas do extrato precisam estar conciliadas para enviar o fechamento"
+                              : ""
+                          }
+                        >
+                          {enviandoEmail ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" />
+                              <span>Empacotando e enviando e-mail...</span>
+                            </>
+                          ) : (
+                            <>
+                              <Send className="w-4 h-4" />
+                              <span>Enviar E-mail com Pacote .ZIP Anexado</span>
+                            </>
+                          )}
+                        </button>
+                      </form>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

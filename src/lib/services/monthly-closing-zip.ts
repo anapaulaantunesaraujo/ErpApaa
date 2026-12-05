@@ -121,8 +121,26 @@ export async function coletarArquivosFechamentoMensal(ano: number, mes: number) 
 
   // 1. Extrato Bancário (todos os anexos vinculados ao extrato do mês)
   const extratoFiles: ClosingFileEntry[] = [];
-  if (statement?.anexos) {
+  if (statement?.anexos && statement.anexos.length > 0) {
     for (const a of statement.anexos) {
+      extratoFiles.push(await resolveAttachmentEntry(a));
+    }
+  } else {
+    // Fallback: busca anexos de extrato salvos na competência mesmo sem BankStatement vinculado diretamente
+    const fallbackExtratos = await prisma.attachment.findMany({
+      where: {
+        OR: [
+          { bankStatementId: { not: null } },
+          { categoria: "DOCUMENTO", competencia },
+          { nomeOriginal: { contains: "OFX", mode: "insensitive" } },
+          { nomeOriginal: { contains: "Extrato", mode: "insensitive" } },
+        ],
+        AND: [
+          { competencia },
+        ],
+      },
+    });
+    for (const a of fallbackExtratos) {
       extratoFiles.push(await resolveAttachmentEntry(a));
     }
   }
