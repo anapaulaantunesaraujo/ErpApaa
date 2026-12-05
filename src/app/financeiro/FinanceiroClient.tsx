@@ -104,6 +104,8 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
 
   // Estados para Conciliação Automática e Manual do Extrato
   const [conciliatingAuto, setConciliatingAuto] = useState(false);
+  const [conciliateSearch, setConciliateSearch] = useState("");
+  const [conciliateOnlySameValue, setConciliateOnlySameValue] = useState(false);
   const [conciliateModal, setConciliateModal] = useState<{
     open: boolean;
     transaction: any;
@@ -5003,31 +5005,131 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               </p>
             </div>
             <form onSubmit={handleSaveManualConciliation} className="space-y-3 text-xs">
-              <div>
-                <label className="block font-semibold text-muted-foreground mb-1">
-                  {conciliateModal.transaction.valor > 0
-                    ? "Selecione a Conta a Receber correspondente:"
-                    : "Selecione a Conta a Pagar correspondente:"}
-                </label>
-                <select
-                  value={conciliateModal.selectedId}
-                  onChange={(e) => setConciliateModal({ ...conciliateModal, selectedId: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background outline-none cursor-pointer"
-                >
-                  <option value="">-- Sem vínculo (desvincular) --</option>
-                  {conciliateModal.transaction.valor > 0
-                    ? receivables.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.clienteNome} — {r.descricao} (R$ {r.valorOriginal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })})
-                        </option>
-                      ))
-                    : payables.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.fornecedorNome} — {p.descricao} (R$ {p.valorOriginal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })})
-                        </option>
-                      ))}
-                </select>
-              </div>
+              {(() => {
+                const isCredit = conciliateModal.transaction.valor > 0;
+                const targetVal = Math.abs(conciliateModal.transaction.valor || 0);
+                const rawList = isCredit ? receivables : payables;
+
+                const filteredList = rawList
+                  .filter((item) => {
+                    if (conciliateOnlySameValue && Math.abs((item.valorOriginal || 0) - targetVal) > 0.05) {
+                      return false;
+                    }
+                    if (conciliateSearch.trim()) {
+                      const q = conciliateSearch.trim().toLowerCase();
+                      const nome = isCredit ? item.clienteNome : item.fornecedorNome;
+                      const dtStr = item.dataVencimento
+                        ? new Date(item.dataVencimento).toLocaleDateString("pt-BR")
+                        : "";
+                      const valStr = (item.valorOriginal || 0).toLocaleString("pt-BR", {
+                        minimumFractionDigits: 2,
+                      });
+                      const hay = `${nome || ""} ${item.descricao || ""} ${dtStr} ${valStr} ${item.numeroDocumento || item.numeroNf || ""}`.toLowerCase();
+                      if (!hay.includes(q)) return false;
+                    }
+                    return true;
+                  })
+                  .sort((a, b) => {
+                    // Prioriza itens com valor igual ao da movimentação do extrato
+                    const diffA = Math.abs((a.valorOriginal || 0) - targetVal);
+                    const diffB = Math.abs((b.valorOriginal || 0) - targetVal);
+                    if (diffA < 0.05 && diffB >= 0.05) return -1;
+                    if (diffB < 0.05 && diffA >= 0.05) return 1;
+                    return new Date(a.dataVencimento).getTime() - new Date(b.dataVencimento).getTime();
+                  });
+
+                return (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="font-semibold text-muted-foreground">
+                        {isCredit ? "Pesquisar Conta a Receber:" : "Pesquisar Conta a Pagar:"}
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#0B3D91] cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={conciliateOnlySameValue}
+                          onChange={(e) => setConciliateOnlySameValue(e.target.checked)}
+                          className="cursor-pointer"
+                        />
+                        <span>Mesmo valor (R$ {targetVal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })})</span>
+                      </label>
+                    </div>
+
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Pesquisar por fornecedor, descrição, valor ou data (ex: 11/11/2026)..."
+                        value={conciliateSearch}
+                        onChange={(e) => setConciliateSearch(e.target.value)}
+                        className="w-full pl-8 pr-3 py-2 rounded-xl border border-border bg-background focus:ring-2 focus:ring-[#00A6FF] outline-none"
+                      />
+                    </div>
+
+                    <div className="max-h-56 overflow-y-auto border border-border rounded-xl divide-y divide-border bg-background">
+                      <button
+                        type="button"
+                        onClick={() => setConciliateModal({ ...conciliateModal, selectedId: "" })}
+                        className={`w-full text-left px-3 py-2 text-xs transition-colors cursor-pointer ${
+                          conciliateModal.selectedId === ""
+                            ? "bg-blue-50 text-[#0B3D91] font-bold"
+                            : "hover:bg-slate-50 text-muted-foreground"
+                        }`}
+                      >
+                        -- Sem vínculo (desvincular) --
+                      </button>
+
+                      {filteredList.length === 0 ? (
+                        <div className="py-5 text-center text-muted-foreground text-xs">
+                          Nenhum lançamento encontrado para esta pesquisa.
+                        </div>
+                      ) : (
+                        filteredList.map((item) => {
+                          const isSelected = conciliateModal.selectedId === item.id;
+                          const isExactVal = Math.abs((item.valorOriginal || 0) - targetVal) < 0.05;
+                          return (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => setConciliateModal({ ...conciliateModal, selectedId: item.id })}
+                              className={`w-full text-left px-3 py-2.5 flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                isSelected
+                                  ? "bg-[#0B3D91] text-white"
+                                  : isExactVal
+                                  ? "bg-emerald-50/50 hover:bg-emerald-50 text-foreground"
+                                  : "hover:bg-slate-50 text-foreground"
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="font-bold truncate">
+                                  {isCredit ? item.clienteNome : item.fornecedorNome}
+                                </p>
+                                <p className={`text-[11px] truncate ${isSelected ? "text-white/85" : "text-muted-foreground"}`}>
+                                  {item.descricao} · {new Date(item.dataVencimento).toLocaleDateString("pt-BR")}
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <p className="font-sans font-bold tabular-nums">
+                                  R$ {(item.valorOriginal || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}
+                                </p>
+                                {isExactVal && (
+                                  <span
+                                    className={`text-[9px] font-bold px-1.5 py-0.5 rounded-full ${
+                                      isSelected ? "bg-white/20 text-white" : "bg-emerald-100 text-emerald-800"
+                                    }`}
+                                  >
+                                    Valor exato
+                                  </span>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
