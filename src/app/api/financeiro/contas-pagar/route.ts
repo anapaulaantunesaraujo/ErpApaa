@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { criarRegraRecorrente, garantirRecorrentesNoMes } from "@/lib/services/recurring-service";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -25,6 +26,9 @@ export async function GET(request: Request) {
     }
     if (competencia) {
       const [ano, mes] = competencia.split("-").map(Number);
+      if (ano && mes) {
+        await garantirRecorrentesNoMes("PAGAR", ano, mes);
+      }
       const dataInicio = new Date(ano, mes - 1, 1);
       const dataFim = new Date(ano, mes, 0, 23, 59, 59, 999);
       where.dataVencimento = { gte: dataInicio, lte: dataFim };
@@ -80,6 +84,19 @@ export async function POST(request: Request) {
         { error: "Descrição, fornecedor, valor e vencimento são obrigatórios." },
         { status: 400 }
       );
+    }
+
+    if (body.recorrente) {
+      const rule = await criarRegraRecorrente({
+        tipo: "PAGAR",
+        descricao,
+        entidadeNome: fornecedorNome,
+        entidadeCpfCnpj: fornecedorCpfCnpj || null,
+        categoria: categoria || "Despesas Gerais & Operacionais",
+        valorAtual: Number(valorOriginal),
+        dataVencimento: new Date(dataVencimento),
+      });
+      return NextResponse.json({ success: true, recorrente: true, rule });
     }
 
     const payable = await prisma.payable.create({

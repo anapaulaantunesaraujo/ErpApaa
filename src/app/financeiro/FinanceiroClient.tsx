@@ -421,7 +421,63 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     valorOriginal: "",
     dataVencimento: "",
     categoria: "Despesas Gerais & Operacionais",
+    recorrente: false,
   });
+
+  // Modal de Ocorrência para Lançamentos Fixos Mensais (Recorrentes)
+  const [occurrenceModal, setOccurrenceModal] = useState<{
+    open: boolean;
+    ruleId: string;
+    descricao: string;
+    tipoOcorrencia: "ALTERAR_VALOR" | "ENCERRAR";
+    mesReferencia: number;
+    anoReferencia: number;
+    valorNovo: string;
+    motivo: string;
+    saving: boolean;
+  }>({
+    open: false,
+    ruleId: "",
+    descricao: "",
+    tipoOcorrencia: "ALTERAR_VALOR",
+    mesReferencia: new Date().getMonth() + 1,
+    anoReferencia: new Date().getFullYear(),
+    valorNovo: "",
+    motivo: "",
+    saving: false,
+  });
+
+  const handleSaveOccurrence = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!occurrenceModal.ruleId) return;
+    setOccurrenceModal((prev) => ({ ...prev, saving: true }));
+    try {
+      const res = await fetch("/api/financeiro/recorrentes", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ruleId: occurrenceModal.ruleId,
+          tipoOcorrencia: occurrenceModal.tipoOcorrencia,
+          mesReferencia: occurrenceModal.mesReferencia,
+          anoReferencia: occurrenceModal.anoReferencia,
+          valorNovo:
+            occurrenceModal.tipoOcorrencia === "ALTERAR_VALOR"
+              ? parseCurrencyInput(occurrenceModal.valorNovo)
+              : undefined,
+          motivo: occurrenceModal.motivo,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setFeedbackMsg({ type: "success", text: data.message });
+      setOccurrenceModal((prev) => ({ ...prev, open: false }));
+      await loadFinanceiroData();
+    } catch (err: any) {
+      setFeedbackMsg({ type: "error", text: err.message || "Erro ao registrar ocorrência." });
+    } finally {
+      setOccurrenceModal((prev) => ({ ...prev, saving: false }));
+    }
+  };
 
   // Estado para modal de baixa
   const [baixaModal, setBaixaModal] = useState<{
@@ -785,6 +841,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
         valorOriginal: "",
         dataVencimento: "",
         categoria: "Despesas Gerais & Operacionais",
+        recorrente: false,
       });
       loadFinanceiroData();
     } catch (err: any) {
@@ -1764,8 +1821,30 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                             <td className="py-2.5 px-3 font-semibold text-foreground max-w-[160px] truncate" title={p.fornecedorNome}>
                               {p.fornecedorNome}
                             </td>
-                            <td className="py-2.5 px-3 text-muted-foreground max-w-[180px] truncate" title={p.descricao}>
-                              {p.descricao}
+                            <td className="py-2.5 px-3 text-muted-foreground max-w-[180px]" title={p.descricao}>
+                              <div className="truncate">{p.descricao}</div>
+                              {typeof p.origem === "string" && p.origem.startsWith("RECORRENTE:") && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOccurrenceModal({
+                                      open: true,
+                                      ruleId: p.origem.replace("RECORRENTE:", ""),
+                                      descricao: p.descricao,
+                                      tipoOcorrencia: "ALTERAR_VALOR",
+                                      mesReferencia: selectedMes,
+                                      anoReferencia: selectedAno,
+                                      valorNovo: formatCurrencyInput(p.valorOriginal),
+                                      motivo: "",
+                                      saving: false,
+                                    })
+                                  }
+                                  className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-[#0B3D91] border border-blue-200 text-[9.5px] font-bold cursor-pointer"
+                                  title="Lançar ocorrência (alterar valor futuro ou encerrar cobrança)"
+                                >
+                                  🔁 Fixo Mensal · Ocorrência
+                                </button>
+                              )}
                             </td>
                             <td className="py-2.5 px-3 whitespace-nowrap">
                               <span
@@ -4084,6 +4163,23 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 </select>
               </div>
 
+              <label className="flex items-start gap-2.5 p-3 rounded-xl bg-blue-50/70 border border-blue-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={newPayableForm.recorrente}
+                  onChange={(e) => setNewPayableForm({ ...newPayableForm, recorrente: e.target.checked })}
+                  className="mt-0.5 cursor-pointer"
+                />
+                <div>
+                  <span className="block font-bold text-[#0B3D91]">
+                    🔁 Valor Fixo Mensal (Recorrente por tempo indeterminado)
+                  </span>
+                  <span className="block text-[10.5px] text-blue-900/80 mt-0.5">
+                    Gera automaticamente este lançamento todo mês no mesmo dia de vencimento até você lançar uma ocorrência de encerramento ou alteração de valor.
+                  </span>
+                </div>
+              </label>
+
               <div className="flex justify-end gap-2 pt-3">
                 <button
                   type="button"
@@ -4980,6 +5076,110 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
           </div>
         </div>
       )}
+      {/* Modal: Ocorrência em Lançamento Fixo Mensal (Alterar Valor Futuro ou Encerrar) */}
+      {occurrenceModal.open && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-md p-6 shadow-xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border">
+              <h3 className="text-base font-bold text-foreground">
+                Ocorrência — Lançamento Fixo Mensal
+              </h3>
+              <button
+                onClick={() => setOccurrenceModal((prev) => ({ ...prev, open: false }))}
+                className="text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Lançamento: <strong className="text-foreground">{occurrenceModal.descricao}</strong>
+              <br />
+              Competência de referência:{" "}
+              <strong>
+                {String(occurrenceModal.mesReferencia).padStart(2, "0")}/{occurrenceModal.anoReferencia}
+              </strong>
+            </p>
+            <form onSubmit={handleSaveOccurrence} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Tipo de Ocorrência</label>
+                <select
+                  value={occurrenceModal.tipoOcorrencia}
+                  onChange={(e) =>
+                    setOccurrenceModal({
+                      ...occurrenceModal,
+                      tipoOcorrencia: e.target.value as "ALTERAR_VALOR" | "ENCERRAR",
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background outline-none cursor-pointer font-semibold"
+                >
+                  <option value="ALTERAR_VALOR">💰 Alterar valor a partir deste mês (mantém meses anteriores baixados)</option>
+                  <option value="ENCERRAR">🛑 Encerrar cobrança (não acontecerá mais a partir deste mês)</option>
+                </select>
+              </div>
+
+              {occurrenceModal.tipoOcorrencia === "ALTERAR_VALOR" && (
+                <div>
+                  <label className="block font-semibold text-muted-foreground mb-1">
+                    Novo Valor Mensal (R$)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    required
+                    placeholder="0,00"
+                    value={occurrenceModal.valorNovo}
+                    onChange={(e) =>
+                      setOccurrenceModal({ ...occurrenceModal, valorNovo: maskCurrencyInput(e.target.value) })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-sans font-bold tabular-nums outline-none"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-muted-foreground mb-1">Motivo / Observação (Opcional)</label>
+                <input
+                  type="text"
+                  placeholder={
+                    occurrenceModal.tipoOcorrencia === "ENCERRAR"
+                      ? "Ex: Contrato cancelado / serviço encerrado"
+                      : "Ex: Reajuste anual do contrato"
+                  }
+                  value={occurrenceModal.motivo}
+                  onChange={(e) => setOccurrenceModal({ ...occurrenceModal, motivo: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background outline-none"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setOccurrenceModal((prev) => ({ ...prev, open: false }))}
+                  className="px-4 py-2 rounded-xl border border-border text-muted-foreground font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={occurrenceModal.saving}
+                  className={`px-5 py-2 rounded-xl text-white font-bold cursor-pointer ${
+                    occurrenceModal.tipoOcorrencia === "ENCERRAR"
+                      ? "bg-red-600 hover:bg-red-700"
+                      : "bg-[#0B3D91] hover:bg-[#082e6e]"
+                  }`}
+                >
+                  {occurrenceModal.saving
+                    ? "Aplicando..."
+                    : occurrenceModal.tipoOcorrencia === "ENCERRAR"
+                    ? "Confirmar Encerramento"
+                    : "Aplicar Novo Valor"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       {/* Modal: Conciliação Manual de Linha do Extrato */}
       {conciliateModal.open && conciliateModal.transaction && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { garantirRecorrentesNoMes } from "@/lib/services/recurring-service";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -25,6 +26,9 @@ export async function GET(request: Request) {
     }
     if (competencia) {
       const [ano, mes] = competencia.split("-").map(Number);
+      if (ano && mes) {
+        await garantirRecorrentesNoMes("RECEBER", ano, mes);
+      }
       const dataInicio = new Date(ano, mes - 1, 1);
       const dataFim = new Date(ano, mes, 0, 23, 59, 59, 999);
       where.dataVencimento = { gte: dataInicio, lte: dataFim };
