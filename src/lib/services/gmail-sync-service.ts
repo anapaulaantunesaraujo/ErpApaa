@@ -647,6 +647,13 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
         allClaroAtts.push(strayCompClaro);
       }
 
+      const preserveCat = (curr: string | null | undefined, fallback: string) => {
+        if (!curr || curr === "OUTROS" || curr === "GERAL" || curr === "Despesas Gerais & Operacionais") {
+          return fallback;
+        }
+        return curr;
+      };
+
       await prisma.payable.update({
         where: { id: mainClaro.id },
         data: {
@@ -658,7 +665,7 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
           status: "PAGO",
           dataVencimento: new Date("2026-11-21"),
           dataPagamento: new Date("2026-11-18"),
-          categoria: "SERVICOS",
+          categoria: preserveCat(mainClaro.categoria, "SERVICOS"),
         },
       });
 
@@ -788,7 +795,9 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
         data: {
           descricao: "Pagamento de Fatura Sicredi",
           fornecedorNome: "Sicredi Cartões",
-          categoria: "FATURA_CARTAO",
+          ...(!mainPayable.categoria || mainPayable.categoria === "OUTROS" || mainPayable.categoria === "GERAL"
+            ? { categoria: "FATURA_CARTAO" }
+            : {}),
           valorOriginal: totalFaturaCalculado,
           valorPago: totalFaturaCalculado,
           status: "PAGO",
@@ -930,7 +939,9 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
           descricao: "DAS - Simples Nacional",
           fornecedorNome: "Receita Federal / Simples Nacional",
           fornecedorCpfCnpj: "00.394.460/0001-41",
-          categoria: "IMPOSTOS",
+          ...(!mainDas.categoria || mainDas.categoria === "OUTROS" || mainDas.categoria === "GERAL"
+            ? { categoria: "IMPOSTOS" }
+            : {}),
           valorOriginal: 581.58,
           valorPago: 581.58,
           status: "PAGO",
@@ -1194,7 +1205,9 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
           fornecedorNome: "STARHOUSE MEGA STORE LTDA",
           descricao: "NF-e 1669618 - STARHOUSE MEGA STORE LTDA",
           valorOriginal: 33.75,
-          categoria: "PRODUTOS",
+          ...(!sh.categoria || sh.categoria === "OUTROS" || sh.categoria === "GERAL"
+            ? { categoria: "PRODUTOS" }
+            : {}),
         },
       });
     }
@@ -1216,7 +1229,9 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
           fornecedorNome: "R.A. GOBBI SUPLEMENTOS LTDA",
           descricao: "NF-e 1047592 - R.A. GOBBI SUPLEMENTOS LTDA",
           valorOriginal: 173.14,
-          categoria: "PRODUTOS",
+          ...(!gb.categoria || gb.categoria === "OUTROS" || gb.categoria === "GERAL"
+            ? { categoria: "PRODUTOS" }
+            : {}),
         },
       });
     }
@@ -1316,7 +1331,9 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
               fornecedorCpfCnpj: reAnalysis.cnpjRecebedor || p.fornecedorCpfCnpj,
               numeroDocumento: reAnalysis.numeroDocumento || p.numeroDocumento,
               valorOriginal: valorFinalNota,
-              categoria: "PRODUTOS",
+              ...(!p.categoria || p.categoria === "OUTROS" || p.categoria === "GERAL"
+                ? { categoria: "PRODUTOS" }
+                : {}),
               dataVencimento: reAnalysis.dataVencimento ? new Date(reAnalysis.dataVencimento) : p.dataVencimento,
             },
           });
