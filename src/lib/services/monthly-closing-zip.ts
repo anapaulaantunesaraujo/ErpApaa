@@ -1,5 +1,7 @@
 import fs from "fs";
+import path from "path";
 import AdmZip from "adm-zip";
+import { prisma } from "@/lib/prisma";
 
 export interface ClosingFileEntry {
   name: string;
@@ -38,6 +40,9 @@ export async function generateMonthlyClosingZip(
 
   // Função auxiliar para adicionar arquivo a partir de buffer ou caminho em disco
   const addFilesToFolder = (files: ClosingFileEntry[], folderName: string) => {
+    // Garante que a pasta sempre exista dentro do ZIP mesmo se estiver vazia
+    zip.addFile(`${folderName}/`, Buffer.alloc(0));
+
     const usedNames = new Set<string>();
     for (const file of files) {
       let cleanName = file.name.replace(/^.*[\\/]/, "");
@@ -64,4 +69,111 @@ export async function generateMonthlyClosingZip(
   addFilesToFolder(params.comprovantesFiles, "Comprovantes");
 
   return zip.toBuffer();
+}
+
+async function resolveAttachmentEntry(a: any): Promise<ClosingFileEntry> {
+  let buffer: Buffer | undefined = a.conteudoBase64
+    ? Buffer.from(a.conteudoBase64, "base64")
+    : undefined;
+
+  if (!buffer && a.nomeOriginal) {
+    const baseName = path.basename(a.nomeOriginal);
+    const sibling = await prisma.attachment.findFirst({
+      where: {
+        nomeOriginal: { endsWith: baseName },
+        conteudoBase64: { not: null },
+      },
+      select: { conteudoBase64: true },
+    });
+    if (sibling?.conteudoBase64) {
+      buffer = Buffer.from(sibling.conteudoBase64, "base64");
+    }
+  }
+
+  return {
+    name: a.nomeOriginal,
+    path: a.caminho,
+    buffer,
+  };
+}
+
+/**
+ * Coleta todos os arquivos do fechamento mensal buscando pelos títulos da competência
+ * (dataVencimento no mês/ano) além da string `competencia`, garantindo que nenhum
+ * comprovante, nota ou arquivo de extrato fique de fora.
+ */
+export async function coletarArquivosFechamentoMensal(ano: number, mes: number) {
+  const competencia = `${ano}-${String(mes).padStart(2, "0")}`;
+  const dataInicioMes = new Date(ano, mes - 1, 1);
+  const dataFimMes = new Date(ano, mes, 0, 23, 59, 59, 999);
+
+  const statement = await prisma.bankStatement.findFirst({
+    where: { mes, ano },
+    include: {
+      anexos: true,
+      transacoes: {
+        include: { payable: true, receivable: true },
+        orderBy: { data: "asc" },
+      },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+
+  // 1. Extrato Bancário (todos os anexos vinculados ao extrato do mês)
+  const extratoFiles: ClosingFileEntry[] = [];
+  if (statement?.anexos) {
+    for (const a of statement.anexos) {
+      extratoFiles.push(await resolveAttachmentEntry(a));
+    }
+  }
+
+  // 2. NFs Emitidas (Contas a Receber do mês)
+  const receivablesAtts = await prisma.attachment.findMany({
+    where: {
+      receivableId: { not: null },
+      OR: [
+        { competencia },
+        { receivable: { dataVencimento: { gte: dataInicioMes, lte: dataFimMes } } },
+      ],
+    },
+  });
+  const nfsEmitidasFiles: ClosingFileEntry[] = [];
+  for (const a of receivablesAtts) {
+    nfsEmitidasFiles.push(await resolveAttachmentEntry(a));
+  }
+
+  // 3. Boletos/NFs a Pagar e Comprovantes (Contas a Pagar do mês)
+  const payablesAtts = await prisma.attachment.findMany({
+    where: {
+      OR: [
+        { payable: { dataVencimento: { gte: dataInicioMes, lte: dataFimMes } } },
+        { payableId: { not: null }, competencia },
+        { categoria: "COMPROVANTE", competencia },
+      ],
+    },
+  });
+
+  const boletosNfsPagarFiles: ClosingFileEntry[] = [];
+  const comprovantesFiles: ClosingFileEntry[] = [];
+  const seenPayAtts = new Set<string>();
+
+  for (const a of payablesAtts) {
+    if (seenPayAtts.has(a.id)) continue;
+    seenPayAtts.add(a.id);
+
+    const entry = await resolveAttachmentEntry(a);
+    if (a.categoria === "COMPROVANTE") {
+      comprovantesFiles.push(entry);
+    } else {
+      boletosNfsPagarFiles.push(entry);
+    }
+  }
+
+  return {
+    statement,
+    extratoFiles,
+    nfsEmitidasFiles,
+    boletosNfsPagarFiles,
+    comprovantesFiles,
+  };
 }

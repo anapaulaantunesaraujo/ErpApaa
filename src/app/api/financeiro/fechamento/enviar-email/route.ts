@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { generateReconciliationExcelBuffer, ReconciliationRow } from "@/lib/services/reconciliation-excel";
-import { generateMonthlyClosingZip, ClosingFileEntry } from "@/lib/services/monthly-closing-zip";
+import { generateMonthlyClosingZip, coletarArquivosFechamentoMensal } from "@/lib/services/monthly-closing-zip";
 import nodemailer from "nodemailer";
 
 export async function POST(request: Request) {
@@ -24,21 +24,14 @@ export async function POST(request: Request) {
     const anoNum = parseInt(String(ano), 10);
     const competencia = `${anoNum}-${String(mesNum).padStart(2, "0")}`;
 
-    // 1. Gera o Excel de conciliação do período
-    const statement = await prisma.bankStatement.findFirst({
-      where: { mes: mesNum, ano: anoNum },
-      include: {
-        anexos: true,
-        transacoes: {
-          include: {
-            payable: true,
-            receivable: true,
-          },
-          orderBy: { data: "asc" },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    // 1. Coleta extrato, transações e todos os anexos da competência (por dataVencimento e competencia)
+    const {
+      statement,
+      extratoFiles,
+      nfsEmitidasFiles,
+      boletosNfsPagarFiles,
+      comprovantesFiles,
+    } = await coletarArquivosFechamentoMensal(anoNum, mesNum);
 
     const saldoAnterior = statement ? statement.saldoInicial : 0;
     const itens: ReconciliationRow[] = [];
@@ -62,45 +55,7 @@ export async function POST(request: Request) {
       itens,
     });
 
-    // 2. Coleta anexos do período (incluindo binário persistido no banco)
-    const toClosingEntry = (a: any): ClosingFileEntry => ({
-      name: a.nomeOriginal,
-      path: a.caminho,
-      ...(a.conteudoBase64 ? { buffer: Buffer.from(a.conteudoBase64, "base64") } : {}),
-    });
-
-    const extratoFiles: ClosingFileEntry[] = [];
-    if (statement && statement.anexos) {
-      for (const a of statement.anexos) {
-        extratoFiles.push(toClosingEntry(a));
-      }
-    }
-
-    const nfsEmitidasFiles: ClosingFileEntry[] = [];
-    const receivablesAttachments = await prisma.attachment.findMany({
-      where: { receivableId: { not: null }, categoria: "DOCUMENTO", competencia },
-    });
-    for (const a of receivablesAttachments) {
-      nfsEmitidasFiles.push(toClosingEntry(a));
-    }
-
-    const boletosNfsPagarFiles: ClosingFileEntry[] = [];
-    const payablesDocs = await prisma.attachment.findMany({
-      where: { payableId: { not: null }, categoria: { in: ["BOLETO", "DOCUMENTO"] }, competencia },
-    });
-    for (const a of payablesDocs) {
-      boletosNfsPagarFiles.push(toClosingEntry(a));
-    }
-
-    const comprovantesFiles: ClosingFileEntry[] = [];
-    const comprovantes = await prisma.attachment.findMany({
-      where: { categoria: "COMPROVANTE", competencia },
-    });
-    for (const a of comprovantes) {
-      comprovantesFiles.push(toClosingEntry(a));
-    }
-
-    // 3. Empacota o arquivo ZIP
+    // 2. Empacota o arquivo ZIP
     const zipBuffer = await generateMonthlyClosingZip({
       ano: anoNum,
       mes: mesNum,

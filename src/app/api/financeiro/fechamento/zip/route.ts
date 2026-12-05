@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
 import { generateReconciliationExcelBuffer, ReconciliationRow } from "@/lib/services/reconciliation-excel";
-import { generateMonthlyClosingZip, ClosingFileEntry } from "@/lib/services/monthly-closing-zip";
+import { generateMonthlyClosingZip, coletarArquivosFechamentoMensal } from "@/lib/services/monthly-closing-zip";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -18,21 +18,14 @@ export async function GET(request: Request) {
   const competencia = `${ano}-${String(mes).padStart(2, "0")}`;
 
   try {
-    // 1. Busca os dados de extrato e transações para a planilha Excel
-    const statement = await prisma.bankStatement.findFirst({
-      where: { mes, ano },
-      include: {
-        anexos: true,
-        transacoes: {
-          include: {
-            payable: true,
-            receivable: true,
-          },
-          orderBy: { data: "asc" },
-        },
-      },
-      orderBy: { createdAt: "desc" },
-    });
+    // 1. Coleta extrato, transações e todos os anexos da competência
+    const {
+      statement,
+      extratoFiles,
+      nfsEmitidasFiles,
+      boletosNfsPagarFiles,
+      comprovantesFiles,
+    } = await coletarArquivosFechamentoMensal(ano, mes);
 
     const saldoAnterior = statement ? statement.saldoInicial : 0;
     const itens: ReconciliationRow[] = [];
@@ -56,54 +49,7 @@ export async function GET(request: Request) {
       itens,
     });
 
-    // 2. Coleta os arquivos de cada pasta
-    // Pasta "Extrato" (os 3 arquivos do extrato: .ofx, .txt, .pdf)
-    const extratoFiles: ClosingFileEntry[] = [];
-    if (statement && statement.anexos) {
-      for (const a of statement.anexos) {
-        extratoFiles.push({ name: a.nomeOriginal, path: a.caminho });
-      }
-    }
-
-    // Pasta "NFs emitidas" (documentos de contas a receber do mês)
-    const nfsEmitidasFiles: ClosingFileEntry[] = [];
-    const receivablesAttachments = await prisma.attachment.findMany({
-      where: {
-        receivableId: { not: null },
-        categoria: "DOCUMENTO",
-        competencia,
-      },
-    });
-    for (const a of receivablesAttachments) {
-      nfsEmitidasFiles.push({ name: a.nomeOriginal, path: a.caminho });
-    }
-
-    // Pasta "Boletos e NFs a pagar" (boletos e NFs de despesas do mês)
-    const boletosNfsPagarFiles: ClosingFileEntry[] = [];
-    const payablesDocs = await prisma.attachment.findMany({
-      where: {
-        payableId: { not: null },
-        categoria: { in: ["BOLETO", "DOCUMENTO"] },
-        competencia,
-      },
-    });
-    for (const a of payablesDocs) {
-      boletosNfsPagarFiles.push({ name: a.nomeOriginal, path: a.caminho });
-    }
-
-    // Pasta "Comprovantes" (comprovantes bancários de pagamento do mês)
-    const comprovantesFiles: ClosingFileEntry[] = [];
-    const comprovantes = await prisma.attachment.findMany({
-      where: {
-        categoria: "COMPROVANTE",
-        competencia,
-      },
-    });
-    for (const a of comprovantes) {
-      comprovantesFiles.push({ name: a.nomeOriginal, path: a.caminho });
-    }
-
-    // 3. Monta o pacote ZIP
+    // 2. Monta o pacote ZIP
     const zipBuffer = await generateMonthlyClosingZip({
       ano,
       mes,
