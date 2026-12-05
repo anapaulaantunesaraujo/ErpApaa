@@ -76,6 +76,14 @@ async function resolveAttachmentEntry(a: any): Promise<ClosingFileEntry> {
     ? Buffer.from(a.conteudoBase64, "base64")
     : undefined;
 
+  // Se não veio no banco em base64, tenta ler do arquivo em disco (a.caminho)
+  if (!buffer && a.caminho && fs.existsSync(a.caminho)) {
+    try {
+      buffer = fs.readFileSync(a.caminho);
+    } catch {}
+  }
+
+  // Se mesmo assim não achou, busca por nome similar com base64 preenchido
   if (!buffer && a.nomeOriginal) {
     const baseName = path.basename(a.nomeOriginal);
     const sibling = await prisma.attachment.findFirst({
@@ -129,32 +137,17 @@ export async function coletarArquivosFechamentoMensal(ano: number, mes: number) 
     }
   }
 
-  // B) Anexos que possuem bankStatementId ou que são de extratos da competência
+  // B) Se não houver nenhum anexo ligado diretamente ou se faltarem arquivos do extrato, busca pelo diretório de uploads e banco
   const additionalExtratos = await prisma.attachment.findMany({
     where: {
       OR: [
-        { bankStatementId: statement?.id || "N/A" },
+        { bankStatementId: { not: null } },
         { competencia },
-        { nomeOriginal: { contains: "OFX", mode: "insensitive" } },
-        { nomeOriginal: { contains: "txt", mode: "insensitive" } },
-        { nomeOriginal: { contains: "pdf", mode: "insensitive" } },
-        { nomeOriginal: { contains: "extrato", mode: "insensitive" } },
-        { nomeOriginal: { contains: "sicredi", mode: "insensitive" } },
+        { categoria: "DOCUMENTO" },
       ],
       AND: [
-        {
-          OR: [
-            { bankStatementId: { not: null } },
-            { competencia },
-            { nomeOriginal: { contains: "OFX", mode: "insensitive" } },
-            { nomeOriginal: { contains: "extrato", mode: "insensitive" } },
-            { nomeOriginal: { contains: "sicredi", mode: "insensitive" } },
-          ],
-        },
-        {
-          payableId: null,
-          receivableId: null,
-        },
+        { payableId: null },
+        { receivableId: null },
       ],
     },
   });
@@ -162,8 +155,39 @@ export async function coletarArquivosFechamentoMensal(ano: number, mes: number) 
   const seenExtratoIds = new Set(statement?.anexos?.map((a) => a.id) || []);
   for (const a of additionalExtratos) {
     if (!seenExtratoIds.has(a.id)) {
-      seenExtratoIds.add(a.id);
-      extratoFiles.push(await resolveAttachmentEntry(a));
+      const isExtratoFile =
+        (a.bankStatementId && a.bankStatementId === statement?.id) ||
+        a.competencia === competencia ||
+        /ofx|txt|pdf|extrato|sicredi/i.test(a.nomeOriginal || "");
+      if (isExtratoFile) {
+        seenExtratoIds.add(a.id);
+        extratoFiles.push(await resolveAttachmentEntry(a));
+      }
+    }
+  }
+
+  // C) Se ainda assim nenhum anexo for localizado no banco de dados para a pasta Extrato,
+  // varre o diretório public/uploads/extratos e inclui os arquivos encontrados no disco
+  if (extratoFiles.length === 0) {
+    const uploadDir = path.join(process.cwd(), "public", "uploads", "extratos");
+    if (fs.existsSync(uploadDir)) {
+      try {
+        const diskFiles = fs.readdirSync(uploadDir);
+        for (const fileName of diskFiles) {
+          const filePath = path.join(uploadDir, fileName);
+          const stat = fs.statSync(filePath);
+          if (stat.isFile()) {
+            const cleanName = fileName.replace(/^\d+_((OFX|TXT|PDF)_)?/, "");
+            extratoFiles.push({
+              name: cleanName || fileName,
+              path: filePath,
+              buffer: fs.readFileSync(filePath),
+            });
+          }
+        }
+      } catch (e) {
+        console.error("Erro ao varrer arquivos de extrato em disco:", e);
+      }
     }
   }
 
