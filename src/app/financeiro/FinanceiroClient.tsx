@@ -574,7 +574,13 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
           setSelectedCardId(dataCards.items[0].id);
         }
       }
-      if (dataCards.categorias) setCategories(dataCards.categorias);
+      if (dataCards.categorias) {
+        setCategories(
+          [...dataCards.categorias].sort((a, b) =>
+            (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" })
+          )
+        );
+      }
 
       const urlExpenses = selectedCardId
         ? `/api/financeiro/cartoes/despesas?cardId=${selectedCardId}&mes=${selectedMes}&ano=${selectedAno}`
@@ -597,7 +603,11 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       const res = await fetch("/api/financeiro/categorias");
       const data = await res.json();
       if (data.items && data.items.length > 0) {
-        setCategories(data.items);
+        setCategories(
+          [...data.items].sort((a, b) =>
+            (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" })
+          )
+        );
       }
     } catch (err) {
       console.error("Erro ao carregar categorias:", err);
@@ -616,7 +626,9 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
         setCategories((prev) => {
           const exists = prev.find((c) => c.nome === data.item.nome);
           if (exists) return prev;
-          return [...prev, data.item];
+          return [...prev, data.item].sort((a, b) =>
+            (a.nome || "").localeCompare(b.nome || "", "pt-BR", { sensitivity: "base" })
+          );
         });
         return data.item.nome;
       }
