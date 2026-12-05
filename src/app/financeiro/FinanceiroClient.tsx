@@ -343,9 +343,12 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
   const matchDateRange = (dateValue: any, start: string, end: string) => {
     if (!start && !end) return true;
     if (!dateValue) return false;
-    const iso = new Date(dateValue).toISOString().slice(0, 10);
-    if (start && iso < start) return false;
-    if (end && iso > end) return false;
+    const d = new Date(dateValue);
+    if (isNaN(d.getTime())) return false;
+    // Usa o mesmo dia local exibido na tabela (YYYY-MM-DD no fuso do navegador)
+    const localIso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    if (start && localIso < start) return false;
+    if (end && localIso > end) return false;
     return true;
   };
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -1663,8 +1666,8 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
               </div>
             </div>
 
-            <div className="bg-card border border-border rounded-2xl p-3 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 text-xs items-end">
-              <div className="lg:col-span-2">
+            <div className="bg-card border border-border rounded-2xl p-3 shadow-xs flex flex-wrap items-end gap-2.5 text-xs">
+              <div className="flex-1 min-w-[210px]">
                 <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Buscar (Fornecedor / Descrição / Doc)</label>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -1677,7 +1680,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   />
                 </div>
               </div>
-              <div>
+              <div className="w-[140px]">
                 <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Status</label>
                 <select
                   value={payableFilters.status}
@@ -1690,7 +1693,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   <option value="PAGO">Pago / Baixado</option>
                 </select>
               </div>
-              <div>
+              <div className="w-[120px]">
                 <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Conciliado</label>
                 <select
                   value={payableFilters.conciliado}
@@ -1702,7 +1705,7 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   <option value="NAO">Não</option>
                 </select>
               </div>
-              <div>
+              <div className="w-[145px]">
                 <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Inicial</label>
                 <input
                   type="date"
@@ -1711,30 +1714,28 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                   className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
                 />
               </div>
-              <div className="flex items-end gap-1.5">
-                <div className="flex-1">
-                  <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Final</label>
-                  <input
-                    type="date"
-                    value={payableFilters.dataFim}
-                    onChange={(e) => setPayableFilters({ ...payableFilters, dataFim: e.target.value })}
-                    className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
-                  />
-                </div>
-                {(payableFilters.busca || payableFilters.status !== "TODOS" || payableFilters.conciliado !== "TODOS" || payableFilters.dataInicio || payableFilters.dataFim || filterCategoria !== "TODAS") && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPayableFilters({ busca: "", status: "TODOS", conciliado: "TODOS", dataInicio: "", dataFim: "" });
-                      setFilterCategoria("TODAS");
-                    }}
-                    className="px-2.5 py-1.5 rounded-xl border border-border bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer whitespace-nowrap"
-                    title="Limpar todos os filtros"
-                  >
-                    Limpar
-                  </button>
-                )}
+              <div className="w-[145px]">
+                <label className="block text-[10px] font-semibold text-muted-foreground mb-1">Data Final</label>
+                <input
+                  type="date"
+                  value={payableFilters.dataFim}
+                  onChange={(e) => setPayableFilters({ ...payableFilters, dataFim: e.target.value })}
+                  className="w-full px-2.5 py-1.5 rounded-xl border border-border bg-background outline-none"
+                />
               </div>
+              {(payableFilters.busca || payableFilters.status !== "TODOS" || payableFilters.conciliado !== "TODOS" || payableFilters.dataInicio || payableFilters.dataFim || filterCategoria !== "TODAS") && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPayableFilters({ busca: "", status: "TODOS", conciliado: "TODOS", dataInicio: "", dataFim: "" });
+                    setFilterCategoria("TODAS");
+                  }}
+                  className="px-3 py-1.5 rounded-xl border border-border bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer whitespace-nowrap"
+                  title="Limpar todos os filtros"
+                >
+                  Limpar
+                </button>
+              )}
             </div>
 
             <div className="bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
