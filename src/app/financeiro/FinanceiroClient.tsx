@@ -4112,8 +4112,12 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 if (logsFilter !== "TODOS" && log.nivel !== logsFilter) return false;
                 if (logsTipoFilter !== "TODOS" && log.tipo !== logsTipoFilter) return false;
                 if (logsDateFilter) {
-                  const logDateStr = new Date(log.createdAt).toISOString().slice(0, 10);
-                  if (logDateStr !== logsDateFilter) return false;
+                  const d = new Date(log.createdAt);
+                  const year = d.getFullYear();
+                  const month = String(d.getMonth() + 1).padStart(2, "0");
+                  const day = String(d.getDate()).padStart(2, "0");
+                  const localLogDateStr = `${year}-${month}-${day}`;
+                  if (localLogDateStr !== logsDateFilter) return false;
                 }
                 if (logsSearch.trim()) {
                   const query = logsSearch.toLowerCase();

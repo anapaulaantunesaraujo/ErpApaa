@@ -1142,7 +1142,6 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
           clienteCpfCnpj: "07.656.322/0001-32",
           numeroNf: "5",
           valorOriginal: 9692.92,
-          dataVencimento: new Date("2026-11-14"),
           status: "PENDENTE",
         },
       });
@@ -1210,16 +1209,18 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
       });
 
       if (!rec) {
+        const dataVenc = nfPay.dataVencimento || new Date();
+        const dataComp = nfPay.dataCompetencia || new Date(dataVenc.getFullYear(), dataVenc.getMonth(), 1);
         rec = await prisma.receivable.create({
           data: {
-            descricao: "NFS-e 5 - GH OPERADOR LOGISTICO LTDA",
-            clienteNome: "GH OPERADOR LOGISTICO LTDA",
+            descricao: nfPay.descricao || "NFS-e 5 - GH OPERADOR LOGISTICO LTDA",
+            clienteNome: nfPay.fornecedorNome || "GH OPERADOR LOGISTICO LTDA",
             clienteCpfCnpj: "07.656.322/0001-32",
             categoria: "SERVICOS",
             numeroNf: "5",
-            valorOriginal: 9692.92,
-            dataCompetencia: new Date("2026-11-01"),
-            dataVencimento: new Date("2026-11-15"),
+            valorOriginal: nfPay.valorOriginal || 9692.92,
+            dataCompetencia: dataComp,
+            dataVencimento: dataVenc,
             status: "PENDENTE",
             origem: "EMAIL_IA",
           },
