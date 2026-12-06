@@ -506,7 +506,8 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
     totalParcelas: 1,
   });
 
-  // Estado para upload do extrato (3 arquivos)
+  // Estado para upload de novos anexos avulsos
+  const [uploadingAnexo, setUploadingAnexo] = useState(false);
   const [ofxFile, setOfxFile] = useState<File | null>(null);
   const [txtFile, setTxtFile] = useState<File | null>(null);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
@@ -1117,6 +1118,86 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
       loadFinanceiroData();
     } catch (err: any) {
       setFeedbackMsg({ type: "error", text: err.message || "Erro ao excluir lançamento." });
+    }
+  };
+
+  const handleAddAttachment = async (file: File, payableId?: string, receivableId?: string) => {
+    if (!file) return;
+    setUploadingAnexo(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      if (payableId) formData.append("payableId", payableId);
+      if (receivableId) formData.append("receivableId", receivableId);
+      formData.append("competencia", `${selectedAno}-${String(selectedMes).padStart(2, "0")}`);
+
+      const res = await fetch("/api/financeiro/anexos", {
+        method: "POST",
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao fazer upload do anexo.");
+
+      setFeedbackMsg({ type: "success", text: `Anexo "${file.name}" incluído com sucesso!` });
+
+      if (payableId && editPayableModal.item && editPayableModal.item.id === payableId) {
+        setEditPayableModal((prev) => ({
+          ...prev,
+          item: {
+            ...prev.item,
+            anexos: [...(prev.item.anexos || []), data.attachment],
+          },
+        }));
+      }
+      if (receivableId && editReceivableModal.item && editReceivableModal.item.id === receivableId) {
+        setEditReceivableModal((prev) => ({
+          ...prev,
+          item: {
+            ...prev.item,
+            anexos: [...(prev.item.anexos || []), data.attachment],
+          },
+        }));
+      }
+      loadFinanceiroData();
+    } catch (err: any) {
+      setFeedbackMsg({ type: "error", text: err.message || "Erro ao incluir anexo." });
+    } finally {
+      setUploadingAnexo(false);
+    }
+  };
+
+  const handleDeleteAttachment = async (attId: string, nomeOriginal: string, payableId?: string, receivableId?: string) => {
+    if (!window.confirm(`Deseja remover o anexo "${nomeOriginal}"?`)) return;
+    try {
+      const res = await fetch(`/api/financeiro/anexos/${attId}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Erro ao remover anexo.");
+
+      setFeedbackMsg({ type: "success", text: "Anexo removido com sucesso!" });
+
+      if (payableId && editPayableModal.item) {
+        setEditPayableModal((prev) => ({
+          ...prev,
+          item: {
+            ...prev.item,
+            anexos: (prev.item.anexos || []).filter((a: any) => a.id !== attId),
+          },
+        }));
+      }
+      if (receivableId && editReceivableModal.item) {
+        setEditReceivableModal((prev) => ({
+          ...prev,
+          item: {
+            ...prev.item,
+            anexos: (prev.item.anexos || []).filter((a: any) => a.id !== attId),
+          },
+        }));
+      }
+      loadFinanceiroData();
+    } catch (err: any) {
+      setFeedbackMsg({ type: "error", text: err.message || "Erro ao remover anexo." });
     }
   };
 
@@ -5078,26 +5159,56 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 )
               )}
 
-              {editPayableModal.item?.anexos && editPayableModal.item.anexos.length > 0 && (
-                <div className="p-3 rounded-xl bg-slate-50 border border-border">
-                  <span className="block font-semibold text-muted-foreground mb-1.5">Documentos Anexados:</span>
-                  <div className="flex flex-wrap gap-2">
+              <div className="p-3 rounded-xl bg-slate-50 border border-border space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-muted-foreground">Documentos Anexados:</span>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#00A6FF] hover:bg-[#0091e0] text-[#06152d] font-bold text-xs cursor-pointer shadow-xs transition-colors">
+                    {uploadingAnexo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5" />}
+                    <span>Incluir Anexo</span>
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file && editPayableModal.item) {
+                          handleAddAttachment(file, editPayableModal.item.id, undefined);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                {editPayableModal.item?.anexos && editPayableModal.item.anexos.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
                     {editPayableModal.item.anexos.map((att: any) => (
-                      <a
+                      <div
                         key={att.id}
-                        href={`/api/financeiro/anexos/${att.id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 text-xs font-medium"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-xs font-medium"
                       >
-                        <FileText className="w-3.5 h-3.5 text-[#00A6FF]" />
-                        <span>{att.nomeOriginal}</span>
-                        <ExternalLink className="w-3 h-3 opacity-60" />
-                      </a>
+                        <a
+                          href={`/api/financeiro/anexos/${att.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 hover:underline"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-[#00A6FF]" />
+                          <span>{att.nomeOriginal}</span>
+                          <ExternalLink className="w-3 h-3 opacity-60" />
+                        </a>
+                        <button
+                          type="button"
+                          title="Remover anexo"
+                          onClick={() => handleDeleteAttachment(att.id, att.nomeOriginal, editPayableModal.item.id, undefined)}
+                          className="ml-1 text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic">Nenhum anexo associado a este lançamento.</p>
+                )}
+              </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-border">
                 <button
@@ -5194,26 +5305,56 @@ export default function FinanceiroClient({ user }: FinanceiroClientProps) {
                 </div>
               </div>
 
-              {editReceivableModal.item?.anexos && editReceivableModal.item.anexos.length > 0 && (
-                <div className="p-3 rounded-xl bg-slate-50 border border-border">
-                  <span className="block font-semibold text-muted-foreground mb-1.5">Documentos Anexados:</span>
-                  <div className="flex flex-wrap gap-2">
+              <div className="p-3 rounded-xl bg-slate-50 border border-border space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-muted-foreground">Documentos Anexados:</span>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shadow-xs transition-colors">
+                    {uploadingAnexo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5" />}
+                    <span>Incluir Anexo</span>
+                    <input
+                      type="file"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file && editReceivableModal.item) {
+                          handleAddAttachment(file, undefined, editReceivableModal.item.id);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+                {editReceivableModal.item?.anexos && editReceivableModal.item.anexos.length > 0 ? (
+                  <div className="flex flex-wrap gap-2 pt-1">
                     {editReceivableModal.item.anexos.map((att: any) => (
-                      <a
+                      <div
                         key={att.id}
-                        href={`/api/financeiro/anexos/${att.id}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 text-xs font-medium"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-medium"
                       >
-                        <FileText className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>{att.nomeOriginal}</span>
-                        <ExternalLink className="w-3 h-3 opacity-60" />
-                      </a>
+                        <a
+                          href={`/api/financeiro/anexos/${att.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 hover:underline"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>{att.nomeOriginal}</span>
+                          <ExternalLink className="w-3 h-3 opacity-60" />
+                        </a>
+                        <button
+                          type="button"
+                          title="Remover anexo"
+                          onClick={() => handleDeleteAttachment(att.id, att.nomeOriginal, undefined, editReceivableModal.item.id)}
+                          className="ml-1 text-slate-400 hover:text-red-600 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     ))}
                   </div>
-                </div>
-              )}
+                ) : (
+                  <p className="text-[11px] text-slate-400 italic">Nenhum anexo associado a este lançamento.</p>
+                )}
+              </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-border">
                 <button

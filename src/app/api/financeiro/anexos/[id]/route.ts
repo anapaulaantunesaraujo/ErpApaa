@@ -115,3 +115,43 @@ export async function GET(
     return NextResponse.json({ error: err.message || "Erro ao carregar arquivo." }, { status: 500 });
   }
 }
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const user = await getCurrentUser();
+  if (!user) {
+    return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
+  }
+
+  const { id } = await params;
+  if (!id) {
+    return NextResponse.json({ error: "ID do anexo não informado" }, { status: 400 });
+  }
+
+  try {
+    const attachment = await prisma.attachment.findUnique({
+      where: { id },
+    });
+
+    if (!attachment) {
+      return NextResponse.json({ error: "Anexo não encontrado" }, { status: 404 });
+    }
+
+    // Se houver arquivo em disco, tenta remover
+    if (attachment.caminho) {
+      try {
+        await fs.unlink(attachment.caminho);
+      } catch {}
+    }
+
+    await prisma.attachment.delete({
+      where: { id },
+    });
+
+    return NextResponse.json({ success: true });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message || "Erro ao remover anexo." }, { status: 500 });
+  }
+}

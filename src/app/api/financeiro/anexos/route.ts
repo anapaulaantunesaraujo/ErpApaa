@@ -44,6 +44,7 @@ export async function POST(request: Request) {
         nomeOriginal: file.name,
         nomeArquivo: uniqueFileName,
         caminho: filePath,
+        conteudoBase64: buffer.toString("base64"),
         mimeType: file.type || "application/octet-stream",
         tamanho: file.size,
         competencia,
