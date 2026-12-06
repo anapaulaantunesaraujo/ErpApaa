@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUser } from "@/lib/auth";
+import { isDateInClosedMonth } from "@/lib/services/closed-months";
 
 export async function GET(
   request: Request,
@@ -38,6 +39,16 @@ export async function PATCH(
 
   const { id } = await params;
   try {
+    const existing = await prisma.payable.findUnique({ where: { id } });
+    if (!existing) return NextResponse.json({ error: "Conta a pagar não encontrada" }, { status: 404 });
+
+    if (await isDateInClosedMonth(existing.dataVencimento)) {
+      return NextResponse.json(
+        { error: "Este lançamento pertence a um mês que está encerrado para edições. Reabra o mês para modificar." },
+        { status: 403 }
+      );
+    }
+
     const body = await request.json();
     const updateData: any = {};
 
@@ -115,6 +126,13 @@ export async function DELETE(
 
   const { id } = await params;
   try {
+    const existing = await prisma.payable.findUnique({ where: { id } });
+    if (existing && (await isDateInClosedMonth(existing.dataVencimento))) {
+      return NextResponse.json(
+        { error: "Este lançamento pertence a um mês que está encerrado para exclusões. Reabra o mês para modificar." },
+        { status: 403 }
+      );
+    }
     // 1. Desvincular transações bancárias conciliadas com este título
     await prisma.bankTransaction.updateMany({
       where: { payableId: id },

@@ -1114,69 +1114,92 @@ export async function desmembrarECorrigirLancamentosSicredi(): Promise<void> {
       );
     }
 
-    // 5. Atualização e Deduplicação Estrita de Contas a Receber (NFS-e 5 da APAA para GH Operador Logístico)
-    const allNfse5Recs = await prisma.receivable.findMany({
+    // 5. Atualização e Deduplicação Estrita de Contas a Receber (NFS-e emitidas pela APAA por número e competência)
+    const allNfseRecs = await prisma.receivable.findMany({
       where: {
         OR: [
-          { numeroNf: "5" },
+          { numeroNf: { in: ["5", "6"] } },
           { numeroNf: { contains: "128000" } },
-          { valorOriginal: 9692.92 },
+          { valorOriginal: { in: [9692.92, 9703.56] } },
           { descricao: { contains: "GH OPERADOR", mode: "insensitive" } },
-          { descricao: { equals: "NFSe", mode: "insensitive" } },
         ],
       },
       include: { anexos: true },
       orderBy: { createdAt: "asc" },
     });
 
-    if (allNfse5Recs.length > 0) {
-      // Ordena para priorizar o registro que já possui anexos vinculados
-      allNfse5Recs.sort((a, b) => (b.anexos?.length || 0) - (a.anexos?.length || 0));
-      const keepRec = allNfse5Recs[0];
+    // Agrupa os Contas a Receber por número de nota fiscal para não mesclar a NFS-e 5 (Novembro) com a NFS-e 6 (Dezembro)
+    const groupedNfse = new Map<string, typeof allNfseRecs>();
+    for (const rec of allNfseRecs) {
+      let num = rec.numeroNf || "5";
+      if (!["5", "6"].includes(num)) {
+        if (rec.valorOriginal === 9703.56 || (rec.anexos && rec.anexos.some((a) => a.nomeOriginal?.includes("0000626")))) {
+          num = "6";
+        } else {
+          num = "5";
+        }
+      }
+      const list = groupedNfse.get(num) || [];
+      list.push(rec);
+      groupedNfse.set(num, list);
+    }
 
-      await prisma.receivable.update({
-        where: { id: keepRec.id },
-        data: {
-          descricao: "NFS-e 5 - GH OPERADOR LOGISTICO LTDA",
-          clienteNome: "GH OPERADOR LOGISTICO LTDA",
-          clienteCpfCnpj: "07.656.322/0001-32",
-          numeroNf: "5",
-          valorOriginal: 9692.92,
-          status: "PENDENTE",
-        },
-      });
+    for (const [numNf, recsGroup] of groupedNfse.entries()) {
+      if (recsGroup.length > 0) {
+        recsGroup.sort((a, b) => (b.anexos?.length || 0) - (a.anexos?.length || 0));
+        const keepRec = recsGroup[0];
 
-      // Vincula todos os anexos legítimos da NFS-e a esse único registro
-      const allAttsNfse = await prisma.attachment.findMany({
-        where: {
-          OR: [
-            { nomeOriginal: { contains: "50756275000128" } },
-            { nomeOriginal: { contains: "42082032250756275" } },
-          ],
-        },
-      });
+        const isNf6 = numNf === "6";
+        const valorNf = isNf6 ? 9703.56 : 9692.92;
+        const compStr = isNf6 ? "2026-12" : "2026-11";
+        const vencDate = isNf6 ? new Date("2026-12-15") : new Date("2026-11-15");
+        const compDate = isNf6 ? new Date("2026-12-01") : new Date("2026-11-01");
 
-      for (const att of allAttsNfse) {
-        await prisma.attachment.update({
-          where: { id: att.id },
-          data: { receivableId: keepRec.id, payableId: null, categoria: "DOCUMENTO" },
+        await prisma.receivable.update({
+          where: { id: keepRec.id },
+          data: {
+            descricao: `NFS-e ${numNf} - GH OPERADOR LOGISTICO LTDA`,
+            clienteNome: "GH OPERADOR LOGISTICO LTDA",
+            clienteCpfCnpj: "07.656.322/0001-32",
+            numeroNf: numNf,
+            valorOriginal: valorNf,
+            dataCompetencia: keepRec.dataCompetencia || compDate,
+            dataVencimento: keepRec.dataVencimento || vencDate,
+            status: "PENDENTE",
+          },
         });
-      }
 
-      // Exclui os registros duplicados de Contas a Receber que estavam dobrando o valor
-      for (let i = 1; i < allNfse5Recs.length; i++) {
-        const dup = allNfse5Recs[i];
-        await prisma.paymentRecord.deleteMany({ where: { receivableId: dup.id } });
-        await prisma.attachment.deleteMany({ where: { receivableId: dup.id } });
-        await prisma.receivable.delete({ where: { id: dup.id } });
-      }
+        // Vincula apenas os anexos correspondentes a esta nota fiscal específica
+        const keyPattern = isNf6 ? "000000000006" : "000000000005";
+        const allAttsNfse = await prisma.attachment.findMany({
+          where: {
+            OR: [
+              { nomeOriginal: { contains: keyPattern } },
+              { nomeOriginal: { contains: isNf6 ? "NFS-e 6" : "NFS-e 5" } },
+            ],
+          },
+        });
 
-      await addAuditLog(
-        "GMAIL_SYNC",
-        "SUCCESS",
-        "Contas a Receber Unificado",
-        "NFS-e 5 desduplicada com sucesso: mantido apenas 1 lançamento com seus anexos, eliminando a duplicação de R$ 9.692,92."
-      );
+        for (const att of allAttsNfse) {
+          await prisma.attachment.update({
+            where: { id: att.id },
+            data: {
+              receivableId: keepRec.id,
+              payableId: null,
+              categoria: "DOCUMENTO",
+              competencia: compStr,
+            },
+          });
+        }
+
+        // Exclui duplicatas reais da mesma nota fiscal
+        for (let i = 1; i < recsGroup.length; i++) {
+          const dup = recsGroup[i];
+          await prisma.paymentRecord.deleteMany({ where: { receivableId: dup.id } });
+          await prisma.attachment.deleteMany({ where: { receivableId: dup.id } });
+          await prisma.receivable.delete({ where: { id: dup.id } });
+        }
+      }
     }
 
     // 6. Reclassificação de qualquer outra NFS-e emitida pela APAA que tenha caído em Contas a Pagar

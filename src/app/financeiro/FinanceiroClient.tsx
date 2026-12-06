@@ -39,6 +39,8 @@ import {
   Copy,
   Check,
   RefreshCw,
+  Lock,
+  Unlock,
 } from "lucide-react";
 
 interface FinanceiroClientProps {

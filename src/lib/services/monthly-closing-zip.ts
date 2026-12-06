@@ -129,40 +129,42 @@ export async function coletarArquivosFechamentoMensal(ano: number, mes: number) 
 
   // 1. Extrato Bancário (todos os anexos vinculados ao extrato do mês)
   const extratoFiles: ClosingFileEntry[] = [];
+  const seenExtratoNames = new Set<string>();
+
+  const addExtratoIfNew = async (entry: ClosingFileEntry) => {
+    const cleanName = path.basename(entry.name).replace(/^\d+_((OFX|TXT|PDF)_)?/, "");
+    if (!seenExtratoNames.has(cleanName)) {
+      seenExtratoNames.add(cleanName);
+      extratoFiles.push({
+        ...entry,
+        name: cleanName,
+      });
+    }
+  };
   
-  // A) Anexos diretamente ligados ao BankStatement
+  // A) Anexos diretamente ligados ao BankStatement do mês
   if (statement?.anexos && statement.anexos.length > 0) {
     for (const a of statement.anexos) {
-      extratoFiles.push(await resolveAttachmentEntry(a));
+      const entry = await resolveAttachmentEntry(a);
+      await addExtratoIfNew(entry);
     }
   }
 
-  // B) Se não houver nenhum anexo ligado diretamente ou se faltarem arquivos do extrato, busca pelo diretório de uploads e banco
+  // B) Se não houver nenhum anexo ligado diretamente ou se faltarem arquivos do extrato, busca por anexo por competência do extrato
   const additionalExtratos = await prisma.attachment.findMany({
     where: {
       OR: [
-        { bankStatementId: { not: null } },
-        { competencia },
-        { categoria: "DOCUMENTO" },
-      ],
-      AND: [
-        { payableId: null },
-        { receivableId: null },
+        { bankStatementId: statement?.id || "NENHUM" },
+        { competencia, categoria: "DOCUMENTO", payableId: null, receivableId: null },
       ],
     },
   });
 
-  const seenExtratoIds = new Set(statement?.anexos?.map((a) => a.id) || []);
   for (const a of additionalExtratos) {
-    if (!seenExtratoIds.has(a.id)) {
-      const isExtratoFile =
-        (a.bankStatementId && a.bankStatementId === statement?.id) ||
-        a.competencia === competencia ||
-        /ofx|txt|pdf|extrato|sicredi/i.test(a.nomeOriginal || "");
-      if (isExtratoFile) {
-        seenExtratoIds.add(a.id);
-        extratoFiles.push(await resolveAttachmentEntry(a));
-      }
+    const isExtratoFile = /ofx|txt|pdf|extrato|sicredi/i.test(a.nomeOriginal || "");
+    if (isExtratoFile) {
+      const entry = await resolveAttachmentEntry(a);
+      await addExtratoIfNew(entry);
     }
   }
 
